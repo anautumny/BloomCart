@@ -2,6 +2,21 @@
 
 Verified on Windows with Python 3.13.18, Reflex 0.11.0 and Uvicorn 0.54.0.
 
+## Render deployment preparation - 1 December 2026
+
+- Added one Docker Web Service for the frontend and Python backend, using
+  Render's public HTTPS origin and assigned port. Firebase data remains external
+  to the container, with the existing history fallback and one state worker.
+- The Docker source allowlist excludes local credentials, databases, caches and
+  exports. Only public Firebase client configuration enters the frontend build;
+  the private service-account file is required at runtime as a Render Secret File.
+- All 192 ordinary tests passed with 47 emulator-only skips, plus 5 JavaScript
+  controller tests. Production export passed. The combined production ASGI check
+  served nine frontend/API routes, exchanged a Secure/HttpOnly/SameSite=Lax cookie,
+  and restored an authenticated WebSocket session using temporary SQLite data.
+- Docker image execution and a live Render deployment still require a Docker
+  engine and Render account access. No hosted URL has been verified yet.
+
 ## Selected cart checkout - 30 November 2026
 
 - Added individual and Select all checkboxes. Nothing is selected initially;

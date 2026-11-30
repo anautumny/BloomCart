@@ -18,4 +18,4 @@ PAGE_SIZE = 12
 FIREBASE_READ_CACHE_SECONDS = max(0, min(300, int(os.environ.get("FIREBASE_READ_CACHE_SECONDS", "60"))))
 FIREBASE_REFRESH_SECONDS = max(30, min(300, int(os.environ.get("FIREBASE_REFRESH_SECONDS", "60"))))
 FIREBASE_HISTORY_INDEXED = os.environ.get("FIREBASE_HISTORY_INDEXED", "false").strip().lower() in {"1", "true", "yes"}
-PUBLIC_APP_URL = os.environ.get("BLOOMCART_PUBLIC_URL", "").strip().rstrip("/")
+PUBLIC_APP_URL = (os.environ.get("BLOOMCART_PUBLIC_URL") or os.environ.get("RENDER_EXTERNAL_URL", "")).strip().rstrip("/")

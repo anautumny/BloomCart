@@ -1,0 +1,22 @@
+# Only the source used by Dockerfile may enter the build context.
+**
+!requirements.txt
+!pyproject.toml
+!uv.lock
+!rxconfig.py
+!reflex.lock/
+!reflex.lock/**
+!bloomcart/
+!bloomcart/**
+!assets/
+!assets/**
+!scripts/
+!scripts/render_build.py
+!scripts/start_render.py
+**/__pycache__/**
+**/*.py[cod]
+**/.env*
+**/*service-account*.json
+**/*service_account*.json
+**/*firebase-adminsdk*.json
+assets/external/

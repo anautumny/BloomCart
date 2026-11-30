@@ -21,6 +21,10 @@ This is an independent project. It has its own environment, database, assets, an
 
 ## Run on Windows
 
+For public hosting, follow [Render deployment](docs/RENDER.md). One Render service
+hosts the frontend and Python backend together. Firebase remains the database
+and authentication provider.
+
 Install Node.js 22.22 or newer, then open PowerShell:
 
 ```powershell
