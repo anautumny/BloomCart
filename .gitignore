@@ -1,0 +1,59 @@
+# Credentials and local environment configuration
+.env
+.env.*
+!.env.example
+.secrets/
+*service-account*.json
+*service_account*.json
+*firebase-adminsdk*.json
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Python environments, bytecode, and tooling caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# Reflex frontend, downloaded tools, and generated builds
+.web/
+.reflex/
+.states/
+.tools/
+.cache/
+node_modules/
+dist/
+build/
+*.egg-info/
+*.zip
+assets/external/
+
+# Local databases and Firebase emulator state
+data/
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+*.sqlite-*
+*.sqlite3-*
+.firebase/
+firebase-export-*/
+
+# Logs, editor settings, and operating-system files
+*.log
+firebase-debug.log*
+firestore-debug.log*
+ui-debug.log*
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+Desktop.ini

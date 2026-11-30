@@ -1,0 +1,10 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Reflex's Python backend uses the Admin SDK and enforces ownership/roles.
+    // Browsers must never access sessions, carts, inventory, or orders directly.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

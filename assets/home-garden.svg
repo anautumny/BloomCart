@@ -1,0 +1,100 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 680" fill="none" role="img" aria-labelledby="title desc">
+  <title id="title">A garden of little possibilities</title>
+  <desc id="desc">An original decorative garden with imaginary peach and ivory flowers, forest-green leaves, a soft sun and scattered binary marks. This is homepage artwork, not a catalog product.</desc>
+  <defs>
+    <g id="paper-bloom">
+      <g fill="currentColor">
+        <ellipse cy="-31" rx="18" ry="37"/>
+        <ellipse cy="-31" rx="18" ry="37" transform="rotate(45)"/>
+        <ellipse cy="-31" rx="18" ry="37" transform="rotate(90)"/>
+        <ellipse cy="-31" rx="18" ry="37" transform="rotate(135)"/>
+        <ellipse cy="-31" rx="18" ry="37" transform="rotate(180)"/>
+        <ellipse cy="-31" rx="18" ry="37" transform="rotate(225)"/>
+        <ellipse cy="-31" rx="18" ry="37" transform="rotate(270)"/>
+        <ellipse cy="-31" rx="18" ry="37" transform="rotate(315)"/>
+      </g>
+      <circle r="22" fill="#e5bb75"/>
+      <circle r="13" fill="#806b3f"/>
+      <g fill="#ffefd3">
+        <circle cx="-5" cy="-4" r="1.7"/><circle cx="4" cy="-6" r="1.7"/>
+        <circle cx="-7" cy="4" r="1.7"/><circle cx="2" cy="3" r="1.7"/>
+        <circle cx="7" cy="7" r="1.7"/>
+      </g>
+    </g>
+    <g id="little-bloom">
+      <g fill="currentColor">
+        <path d="M0 0C-37-6-50-35-31-45C-13-55 2-27 0 0Z"/>
+        <path d="M0 0C-37-6-50-35-31-45C-13-55 2-27 0 0Z" transform="rotate(72)"/>
+        <path d="M0 0C-37-6-50-35-31-45C-13-55 2-27 0 0Z" transform="rotate(144)"/>
+        <path d="M0 0C-37-6-50-35-31-45C-13-55 2-27 0 0Z" transform="rotate(216)"/>
+        <path d="M0 0C-37-6-50-35-31-45C-13-55 2-27 0 0Z" transform="rotate(288)"/>
+      </g>
+      <circle r="12" fill="#e7c78c"/><circle r="5" fill="#59715a"/>
+    </g>
+  </defs>
+
+  <path d="M67 598V283C67 143 180 45 320 45S573 143 573 283V598C447 636 193 636 67 598Z" fill="#edf1e8"/>
+  <path d="M87 592V285C87 155 190 66 320 66" stroke="#d7dfd1" stroke-width="1.2"/>
+  <circle cx="450" cy="172" r="71" fill="#f0d8c5"/>
+  <circle cx="450" cy="172" r="87" stroke="#f0d8c5" stroke-width="1" stroke-dasharray="2 8"/>
+  <ellipse cx="323" cy="604" rx="213" ry="17" fill="#dce4d6"/>
+
+  <g stroke="#42654c" stroke-width="3.5" stroke-linecap="round">
+    <path d="M309 597C302 501 288 410 255 220"/>
+    <path d="M316 598C340 479 386 405 424 324"/>
+    <path d="M297 597C254 503 210 450 173 372"/>
+    <path d="M334 597C372 502 439 467 482 429"/>
+    <path d="M304 563C282 468 313 405 329 366"/>
+    <path d="M313 514C354 425 358 318 359 195"/>
+    <path d="M282 512C222 498 175 462 144 433"/>
+    <path d="M350 553C398 548 450 529 482 498"/>
+  </g>
+
+  <g fill="#55765a">
+    <path d="M300 518C242 511 219 477 227 437C271 442 300 471 300 518Z"/>
+    <path d="M309 449C348 433 369 402 356 366C322 380 306 414 309 449Z"/>
+    <path d="M274 366C228 357 207 326 214 296C250 302 272 328 274 366Z"/>
+    <path d="M362 480C363 432 389 405 423 406C418 447 395 473 362 480Z"/>
+    <path d="M404 483C438 450 469 450 490 469C462 493 434 501 404 483Z"/>
+    <path d="M239 502C197 506 172 485 166 461C202 455 231 470 239 502Z"/>
+  </g>
+  <g fill="#879e79">
+    <path d="M333 567C364 548 376 514 361 486C334 508 324 537 333 567Z"/>
+    <path d="M265 551C221 551 197 529 199 498C236 501 260 522 265 551Z"/>
+    <path d="M342 374C323 347 321 321 340 299C359 328 358 354 342 374Z"/>
+    <path d="M354 317C381 300 393 276 384 252C358 267 347 291 354 317Z"/>
+    <path d="M208 442C172 434 157 414 161 393C191 396 209 415 208 442Z"/>
+    <path d="M449 519C454 491 474 477 496 482C488 508 472 521 449 519Z"/>
+  </g>
+  <g stroke="#d2ddc9" stroke-width="1.1" stroke-linecap="round">
+    <path d="M290 502L240 454"/><path d="M317 434L349 382"/>
+    <path d="M368 468L411 419"/><path d="M420 483L474 472"/>
+    <path d="M269 353L226 310"/>
+  </g>
+
+  <use href="#paper-bloom" transform="translate(255 220) rotate(-14) scale(1.13)" color="#e8b39e"/>
+  <use href="#paper-bloom" transform="translate(424 324) rotate(12) scale(.91)" color="#fffdf4"/>
+  <use href="#little-bloom" transform="translate(173 372) rotate(17) scale(.89)" color="#d9967d"/>
+  <use href="#little-bloom" transform="translate(482 429) rotate(-15) scale(.67)" color="#fffdf4"/>
+  <use href="#little-bloom" transform="translate(329 366) rotate(-10) scale(.59)" color="#e8c4ad"/>
+  <path d="M359 199C332 184 326 160 345 150C360 146 369 165 359 199Z" fill="#b89567"/>
+  <path d="M359 199C353 169 364 143 381 152C396 166 384 188 359 199Z" fill="#e0bc8d"/>
+  <path d="M359 199C346 174 346 155 359 145C374 160 374 183 359 199Z" fill="#f1d6ac"/>
+
+  <g fill="#a5b298">
+    <circle cx="139" cy="427" r="5"/><circle cx="153" cy="438" r="4"/>
+    <circle cx="130" cy="442" r="3.5"/><circle cx="487" cy="496" r="5"/>
+    <circle cx="500" cy="487" r="4"/><circle cx="499" cy="506" r="3.5"/>
+  </g>
+  <g stroke="#7d9773" stroke-width="1.5" stroke-linecap="round">
+    <path d="M131 276h12m-6-6v12M496 366h10m-5-5v10M416 109h8m-4-4v8"/>
+    <path d="M111 504h8m-4-4v8"/>
+  </g>
+  <g fill="#61785b" opacity=".6" font-family="Courier New, monospace" font-size="11" letter-spacing="3">
+    <text x="116" y="316" transform="rotate(-12 116 316)">01</text>
+    <text x="483" y="280">10</text>
+    <text x="192" y="137">010</text>
+    <text x="386" y="577">101</text>
+  </g>
+  <path d="M276 618H369" stroke="#849b79" stroke-width="1.5" stroke-linecap="round"/>
+</svg>

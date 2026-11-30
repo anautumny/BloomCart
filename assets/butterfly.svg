@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 80" fill="none">
+<style>@keyframes flapL{50%{transform:scaleX(.35) rotate(-8deg)}}@keyframes flapR{50%{transform:scaleX(.35) rotate(8deg)}}.l{transform-origin:50px 40px;animation:flapL .65s ease-in-out infinite}.r{transform-origin:50px 40px;animation:flapR .65s ease-in-out infinite}@media(prefers-reduced-motion:reduce){.l,.r{animation:none}}</style>
+<g class="l"><path d="M49 41C33 5 3 4 8 26c2 12 14 18 30 20C13 44 12 68 27 70c12 2 19-13 22-29Z" fill="#b97b91"/><path d="M44 39C29 16 14 15 16 26c2 8 12 11 28 13Z" fill="#e7bbca"/><path d="M43 49C23 48 23 62 29 63c7 0 11-7 14-14Z" fill="#e7bbca"/></g>
+<g class="r"><path d="M51 41C67 5 97 4 92 26c-2 12-14 18-30 20 25-2 26 22 11 24-12 2-19-13-22-29Z" fill="#b97b91"/><path d="M56 39c15-23 30-24 28-13-2 8-12 11-28 13Z" fill="#e7bbca"/><path d="M57 49c20-1 20 13 14 14-7 0-11-7-14-14Z" fill="#e7bbca"/></g>
+<path d="M48 30c0-5 4-5 4 0l1 27c0 8-6 8-6 0l1-27Z" fill="#635346"/><path d="m49 29-7-12m9 12 7-12" stroke="#635346" stroke-width="1.4" stroke-linecap="round"/>
+</svg>
