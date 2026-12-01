@@ -93,13 +93,13 @@ class GiftState(rx.State):
         self.loading, self.error = True, ""
         yield
         account = await self.get_state(app_state.AppState)
-        account._restore_browser_session()
+        account._check_tab_session()
         try:
             order_id = int(self.router.url.path.rstrip("/").rsplit("/", 1)[-1])
             result = await asyncio.to_thread(app_state.STORE.gift_editor, account._auth_token, order_id)
         except (Unauthorized, Forbidden):
             self.clear_editor()
-            yield rx.redirect("/login")
+            yield rx.redirect("/")
         except (ValueError, Conflict) as error:
             self.error = str(error) if isinstance(error, Conflict) else "Choose a purchased order from My orders."
         except StorageUnavailable:
@@ -171,7 +171,7 @@ class GiftState(rx.State):
             result = await asyncio.to_thread(app_state.STORE.save_gift, account._auth_token, self._order_id, payload, self._version)
         except (Unauthorized, Forbidden):
             self.clear_editor()
-            yield rx.redirect("/login")
+            yield rx.redirect("/")
         except ValidationError as error:
             self.error = error.errors.get("gift", "Check your letter details.")
         except Conflict as error:
@@ -201,7 +201,7 @@ class GiftState(rx.State):
             self._version = await asyncio.to_thread(app_state.STORE.disable_gift, account._auth_token, self._order_id, self._version)
         except (Unauthorized, Forbidden):
             self.clear_editor()
-            yield rx.redirect("/login")
+            yield rx.redirect("/")
         except (Conflict, StorageUnavailable):
             self.error = "We couldn't confirm the sharing change. Reload the saved letter and retry."
         else:

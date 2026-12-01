@@ -15,6 +15,7 @@ from component_cases import ComponentInventoryCases
 from gift_cases import GiftCases
 from direct_cases import DirectCheckoutCases
 from cart_selection_cases import SelectedCartCases
+from quantity_cases import ArrangementQuantityCases
 
 from firebase_admin import auth
 from google.api_core.exceptions import Aborted
@@ -24,7 +25,7 @@ from bloomcart import settings
 from bloomcart.firebase_store import FirebaseStore
 from bloomcart.live import ChangeFeed
 from bloomcart.store import (Conflict, Forbidden, StorageUnavailable, Unauthorized, ValidationError,
-                             EmailVerificationRequired, LoginLimited)
+                             LoginLimited)
 
 
 EMULATORS = bool(os.environ.get("FIREBASE_AUTH_EMULATOR_HOST") and os.environ.get("FIRESTORE_EMULATOR_HOST"))
@@ -74,7 +75,6 @@ class FirebaseFailureTests(unittest.TestCase):
             with self.assertRaises(auth.InvalidIdTokenError):
                 auth.verify_id_token(recent, app=app, check_revoked=True)
             self.assertEqual(store._token_account(recent, "user")[1].uid, user.uid)
-            self.assertEqual(store._google_identity(recent, "user")[1].uid, user.uid)
             for invalid in (token(iat=now + 6), token(iat=now - 3600, exp=now - 6)):
                 with self.assertRaises(Unauthorized):
                     store._token_account(invalid, "user")
@@ -98,8 +98,6 @@ class FirebaseFailureTests(unittest.TestCase):
         with patch("bloomcart.firebase_store.auth.verify_id_token", side_effect=error):
             with self.assertRaises(StorageUnavailable):
                 store._token_account("test-firebase-id-token", "user")
-            with self.assertRaises(StorageUnavailable):
-                store.google_login("test-firebase-id-token-with-enough-length", "user")
 
     def test_exhausted_transaction_retries_are_reported_as_retryable_storage_failure(self):
         store = FirebaseStore()
@@ -113,7 +111,7 @@ class FirebaseFailureTests(unittest.TestCase):
 
 
 @unittest.skipUnless(EMULATORS, "Requires Auth and Firestore emulators; see docs/FIREBASE.md")
-class FirebaseIntegrationTests(SelectedCartCases, DirectCheckoutCases, ComponentInventoryCases, GiftCases, unittest.TestCase):
+class FirebaseIntegrationTests(ArrangementQuantityCases, SelectedCartCases, DirectCheckoutCases, ComponentInventoryCases, GiftCases, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         project = os.environ.get("FIREBASE_PROJECT_ID", "demo-bloomcart")
@@ -138,27 +136,28 @@ class FirebaseIntegrationTests(SelectedCartCases, DirectCheckoutCases, Component
         self.assertTrue(self.store.seed_catalog())
         self.payload = {"name": "Mia Bloom", "email": "mia@example.com", "username": "mia_bloom", "password": "Flower12!",
                         "password_confirmation": "Flower12!", "role": "admin"}
-        self.token, self.user = self.register_verified(self.payload)
+        self.token, self.user = self.register_user(self.payload)
 
-    def verify_pending(self, pending):
-        host = os.environ["FIREBASE_AUTH_EMULATOR_HOST"]
-        response = httpx.get(f"http://{host}/emulator/v1/projects/{self.project}/oobCodes", timeout=5)
-        response.raise_for_status()
-        code = next(item["oobCode"] for item in reversed(response.json()["oobCodes"])
-                    if item["email"] == pending.email and item["requestType"] == "VERIFY_EMAIL")
-        self.store._auth_request("update", {"oobCode": code})
-        return self.store.finish_email_verification(pending.id_token, pending.role)
 
-    def register_verified(self, payload):
-        try:
-            self.store.register(payload)
-        except EmailVerificationRequired as pending:
-            self.assertTrue(pending.sent)
-            return self.verify_pending(pending)
-        self.fail("Email signup must require verification before issuing a session.")
+    def register_user(self, payload):
+        return self.store.register(payload)
 
     def other_user(self):
-        return self.register_verified({**self.payload, "email": f"{uuid4().hex}@example.com", "username": uuid4().hex[:24]})
+        return self.register_user({**self.payload, "email": f"{uuid4().hex}@example.com", "username": uuid4().hex[:24]})
+
+    def test_signup_and_shared_login_do_not_require_email_confirmation_and_keep_roles(self):
+        self.assertFalse(auth.get_user(self.user.id, app=self.store.app).email_verified)
+        self.assertEqual(self.store.whoami(self.token).role, "user")
+        self.assertEqual(self.store.login(self.payload["username"], self.payload["password"])[1].role, "user")
+        admin_token = self.inventory_admin()
+        admin_identity = self.store.whoami(admin_token)
+        self.assertEqual(self.store.login(admin_identity.email, self.payload["password"])[1].role, "admin")
+        with self.assertRaises(Forbidden):
+            self.store.snapshot(self.token, "admin")
+        with self.assertRaises(Unauthorized):
+            self.store.login(self.payload["email"], self.payload["password"], "admin")
+        codes = httpx.get(f"http://{os.environ['FIREBASE_AUTH_EMULATOR_HOST']}/emulator/v1/projects/{self.project}/oobCodes").json()
+        self.assertEqual(codes.get("oobCodes", []), [])
 
     def inventory_admin(self):
         if not hasattr(self, "_inventory_admin"):
@@ -167,84 +166,14 @@ class FirebaseIntegrationTests(SelectedCartCases, DirectCheckoutCases, Component
             self._inventory_admin = self.store.login(identity.email, self.payload["password"], "admin")[0]
         return self._inventory_admin
 
-    def test_email_signup_cannot_log_in_until_confirmation_link_is_used(self):
-        payload = {**self.payload, "email": "unverified@example.com", "username": "unverified"}
-        before = len(list(self.store.db.collection("sessions").stream()))
-        with self.assertRaises(EmailVerificationRequired) as error:
-            self.store.register(payload)
-        pending = error.exception
-        self.assertTrue(pending.sent)
-        self.assertFalse(auth.get_user_by_email(payload["email"], app=self.store.app).email_verified)
-        self.assertEqual(len(list(self.store.db.collection("sessions").stream())), before)
-        for identifier in (payload["email"], payload["username"]):
-            with self.assertRaises(EmailVerificationRequired):
-                self.store.login(identifier, payload["password"], "user")
-        with self.assertRaises(EmailVerificationRequired):
-            self.store.finish_email_verification(pending.id_token, "user")
-        with self.assertRaises(Unauthorized):
-            self.store.login(payload["email"], "wrong-password", "user")
-        with self.assertRaises(Unauthorized):
-            self.store.finish_email_verification(pending.id_token, "admin")
-        session, identity = self.verify_pending(pending)
-        self.assertEqual(self.store.whoami(session).id, identity.id)
-        self.assertEqual(self.store.login("unverified", payload["password"], "user")[1].id, identity.id)
 
-    def test_verification_resend_has_a_shared_cooldown_and_detects_confirmation(self):
-        with self.assertRaises(EmailVerificationRequired) as error:
-            self.store.register({**self.payload, "email": "resend@example.com", "username": "resend_user"})
-        pending = error.exception
-        with self.assertRaises(LoginLimited):
-            self.store.request_email_verification(pending.id_token, "user")
-        uid = auth.get_user_by_email(pending.email, app=self.store.app).uid
-        self.store._ref("verification_requests", uid).update({"last_sent_at": 0})
-        self.assertTrue(self.store.request_email_verification(pending.id_token, "user"))
-        self.verify_pending(pending)
-        self.assertFalse(self.store.request_email_verification(pending.id_token, "user"))
-        with self.assertRaises(Unauthorized):
-            self.store.request_email_verification("not-a-real-firebase-token", "user")
 
-    def test_verification_mail_failure_leaves_a_recoverable_account_without_session(self):
-        original = self.store._auth_request
-        def fail_send(operation, payload):
-            if operation == "sendOobCode":
-                raise StorageUnavailable
-            return original(operation, payload)
-        with patch.object(self.store, "_auth_request", side_effect=fail_send):
-            with self.assertRaises(EmailVerificationRequired) as error:
-                self.store.register({**self.payload, "email": "retry@example.com", "username": "retry_user"})
-        pending = error.exception
-        self.assertFalse(pending.sent)
-        with self.assertRaises(EmailVerificationRequired):
-            self.store.login("retry_user", self.payload["password"], "user")
-        uid = auth.get_user_by_email(pending.email, app=self.store.app).uid
-        self.store._ref("verification_requests", uid).update({"last_sent_at": 0})
-        self.store.request_email_verification(pending.id_token, "user")
-        self.assertEqual(self.verify_pending(pending)[1].id, uid)
 
-    def test_protected_requests_recheck_verification_even_for_an_existing_session(self):
-        auth.update_user(self.user.id, email_verified=False, app=self.store.app)
-        for action in (
-            lambda: self.store.whoami(self.token),
-            lambda: self.store.snapshot(self.token, "user"),
-            lambda: self.store.change_cart(self.token, 1, 1),
-            lambda: self.store.checkout(self.token, uuid4().hex, "forged-quote"),
-        ):
-            with self.assertRaises(Unauthorized):
-                action()
 
     def admin(self):
         auth.set_custom_user_claims(self.user.id, {"admin": True}, app=self.store.app)
         return self.store.login(self.payload["email"], self.payload["password"], "admin")[0]
 
-    def google(self, email="google@example.com", link_token=""):
-        # Fake provider tokens are supported ONLY by the Auth emulator. The
-        # app still verifies the Firebase token issued by signInWithIdp.
-        payload = {"postBody": urlencode({"providerId": "google.com", "id_token": json.dumps({
-            "sub": "google-" + email, "email": email, "email_verified": True, "name": "Google Gardener"})}),
-            "requestUri": "http://localhost:3001", "returnSecureToken": True}
-        if link_token:
-            payload["idToken"] = link_token
-        return self.store._auth_request("signInWithIdp", payload)
 
     def test_username_login_uniqueness_and_duplicate_signup_cleanup(self):
         token, identity = self.store.login(" MIA_BLOOM ", self.payload["password"], "user")
@@ -258,83 +187,9 @@ class FirebaseIntegrationTests(SelectedCartCases, DirectCheckoutCases, Component
         with self.assertRaises(Unauthorized):
             self.store.login("unknown_username", self.payload["password"], "user")
 
-    def test_google_signup_requires_username_password_and_preserves_uid(self):
-        google = self.google()
-        before = len(list(self.store.db.collection("sessions").stream()))
-        token, identity, setup, password = self.store.google_login(google["idToken"], "user")
-        self.assertEqual(token, "")
-        self.assertTrue(setup and password)
-        self.assertEqual(len(list(self.store.db.collection("sessions").stream())), before)
-        with self.assertRaises(ValidationError):
-            self.store.complete_google_signup(google["idToken"], "user", {
-                "username": "google_gardener", "password": "Flower12!", "password_confirmation": "mismatch"})
-        session, completed = self.store.complete_google_signup(google["idToken"], "user", {
-            "username": "Google_Gardener", "password": "Flower12!", "password_confirmation": "Flower12!", "role": "admin"})
-        self.assertEqual(completed.id, identity.id)
-        self.assertEqual(completed.role, "user")
-        self.assertEqual(self.store.whoami(session).username, "google_gardener")
-        for identifier in ("google@example.com", "GOOGLE_GARDENER"):
-            _, signed_in = self.store.login(identifier, "Flower12!", "user")
-            self.assertEqual(signed_in.id, identity.id)
-        again = self.google()
-        _, signed_in, setup, password = self.store.google_login(again["idToken"], "user")
-        self.assertEqual(signed_in.id, identity.id)
-        self.assertFalse(setup or password)
-        profile = self.store._ref("profiles", identity.id).get().to_dict()
-        self.assertNotIn("Flower12!", str(profile))
-        self.assertTrue(profile["setup_complete"])
 
-    def test_google_never_replaces_an_existing_password(self):
-        signed_in = self.store._auth_request("signInWithPassword", {
-            "email": self.payload["email"], "password": self.payload["password"], "returnSecureToken": True})
-        google = self.google(self.payload["email"], signed_in["idToken"])
-        _, identity, setup, password = self.store.google_login(google["idToken"], "user")
-        self.assertEqual(identity.id, self.user.id)
-        self.assertFalse(setup or password)
-        # A forged setup request must not reset the password of a linked account.
-        self.store.complete_google_signup(google["idToken"], "user", {
-            "username": "mia_bloom", "password": "InjectedPassword12", "password_confirmation": "InjectedPassword12"})
-        self.store.login("mia_bloom", self.payload["password"], "user")
-        with self.assertRaises(Unauthorized):
-            self.store.login("mia_bloom", "InjectedPassword12", "user")
 
-    def test_google_setup_rejects_wrong_provider_expired_tokens_and_admin_escalation(self):
-        signed_in = self.store._auth_request("signInWithPassword", {
-            "email": self.payload["email"], "password": self.payload["password"], "returnSecureToken": True})
-        with self.assertRaises(Unauthorized):
-            self.store.google_login(signed_in["idToken"], "user")
-        google = self.google()
-        with self.assertRaises(Unauthorized):
-            self.store.google_login(google["idToken"], "admin")
-        with self.assertRaises(Unauthorized):
-            self.store.google_login("a-forged-token-with-enough-length", "user")
-        with patch.object(self.store, "clock", return_value=self.store.clock() + 301):
-            with self.assertRaises(Unauthorized):
-                self.store.google_login(google["idToken"], "user")
 
-    def test_concurrent_google_username_claims_have_one_owner(self):
-        google1, google2 = self.google("one@example.com"), self.google("two@example.com")
-        def complete(google):
-            try:
-                return self.store.complete_google_signup(google["idToken"], "user", {
-                    "username": "same_username", "password": "Flower12!", "password_confirmation": "Flower12!"})[1].id
-            except ValidationError:
-                return None
-            except StorageUnavailable:
-                return "retry"
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            results = list(pool.map(complete, [google1, google2]))
-        # Pessimistic transaction contention can exhaust the emulator's immediate
-        # commit retries. Retry the busy request after its competitor completes,
-        # as the UI instructs; it must then see the committed username owner.
-        for index, result in enumerate(results):
-            if result == "retry":
-                results[index] = complete([google1, google2][index])
-                self.assertNotEqual(results[index], "retry")
-        self.assertEqual(sum(x is not None for x in results), 1)
-        owner = self.store._ref("usernames", "same_username").get().to_dict()["uid"]
-        self.assertIn(owner, results)
-        self.assertEqual(self.store.login("same_username", "Flower12!", "user")[1].id, owner)
 
     def test_signup_login_claims_and_wrong_role_routes(self):
         self.assertEqual(self.user.role, "user")
@@ -374,24 +229,6 @@ class FirebaseIntegrationTests(SelectedCartCases, DirectCheckoutCases, Component
         with self.assertRaises(Unauthorized):
             self.store.whoami(token)
 
-    def test_browser_cookie_reuses_verified_firestore_session_and_logout_notifies_its_tabs(self):
-        from starlette.testclient import TestClient
-        from bloomcart.browser_session import HANDOFFS, COOKIE_NAME, session_api
-        digest = sha256(self.token.encode()).hexdigest()
-        with TestClient(session_api(lambda: self.store), base_url="http://localhost:8001") as client:
-            response = client.post("/auth/session", headers={"origin": "http://localhost:3001"},
-                                   json={"handoff": HANDOFFS.issue(self.token, "set")})
-            self.assertEqual(response.status_code, 200)
-            self.assertIn("HttpOnly", response.headers["set-cookie"])
-            restored = client.cookies.get(COOKIE_NAME)
-            self.assertEqual(self.store.whoami(restored).id, self.user.id)
-            self.assertEqual(len(list(self.store.db.collection("sessions").stream())), 1)
-            with patch.object(self.store.feed, "publish", wraps=self.store.feed.publish) as publish:
-                self.store.logout(restored)
-            publish.assert_called_once_with("session:" + digest)
-            rejected = client.post("/auth/session", headers={"origin": "http://localhost:3001"},
-                                   json={"handoff": HANDOFFS.issue(self.token, "set")})
-            self.assertEqual(rejected.status_code, 401)
 
     def test_admin_crud_version_checks_and_seed_preserves_changes(self):
         with self.assertRaises(Forbidden):

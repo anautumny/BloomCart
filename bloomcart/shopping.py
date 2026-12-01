@@ -99,6 +99,21 @@ def _customization_content() -> rx.Component:
                                 justify="between", align="center", wrap="wrap", spacing="3", width="100%"),
                             rx.text(S.selected_product["description"], class_name="detail-description"),
                             rx.text(S.selected_product["contents"], class_name="customization-contents"),
+                            rx.hstack(
+                                rx.text("Quantity", weight="medium", size="2"),
+                                rx.hstack(
+                                    rx.button("−", type="button", aria_label="Decrease arrangement quantity",
+                                        on_click=S.change_arrangement_quantity(-1),
+                                        disabled=(S.arrangement_quantity<=1) | S.adding_arrangement | S.buying_now | S.checking_out,
+                                        variant="ghost", class_name="quantity-button"),
+                                    rx.text(S.arrangement_quantity, class_name="quantity-value", aria_live="polite"),
+                                    rx.button("+", type="button", aria_label="Increase arrangement quantity",
+                                        on_click=S.change_arrangement_quantity(1),
+                                        disabled=(S.arrangement_quantity>=S.direct_remaining) | (S.arrangement_quantity>=99) |
+                                            S.adding_arrangement | S.buying_now | S.checking_out,
+                                        variant="ghost", class_name="quantity-button"),
+                                    align="center", spacing="2", class_name="cart-quantity"),
+                                justify="between", align="center", width="100%", margin_top="12px"),
                             spacing="2", align="start", width="100%", class_name="customization-product-summary"),
                             rx.box(
                                 rx.hstack(rx.vstack(rx.text("Product stock",class_name="stock-panel-label"),
@@ -120,9 +135,9 @@ def _customization_content() -> rx.Component:
             class_name="customization-body", role="region", aria_label="Arrangement preview and customization options", tab_index=0),
         rx.cond((S.selected_product["id"] > 0) & ~S.customizer_loading,
             rx.box(
-                rx.vstack(rx.text("Per arrangement", class_name="purchase-label"),
-                          rx.text(S.selected_product["price"], class_name="purchase-price"),
-                          rx.text("Same price for every finish.", class_name="purchase-note"),
+                rx.vstack(rx.text("Total", class_name="purchase-label"),
+                          rx.text(S.arrangement_total, class_name="purchase-price", aria_live="polite"),
+                          rx.text(S.selected_product["price"]," each", class_name="purchase-note"),
                           spacing="0", align="start", class_name="customization-total"),
                 rx.vstack(
                     rx.text(S.selection_availability, class_name="purchase-availability", role="status", aria_live="polite"),
@@ -130,14 +145,14 @@ def _customization_content() -> rx.Component:
                         rx.button(rx.cond(S.adding_arrangement, "Adding...", "Add to cart"),type="button",
                             on_click=S.add_arrangement, loading=S.adding_arrangement, aria_busy=S.adding_arrangement,
                             disabled=S.adding_arrangement | S.buying_now | (S.busy_id != 0) | S.checking_out |
-                                S.selected_product["archived"] | (S.selected_remaining == 0),
+                                S.selected_product["archived"] | (S.selected_remaining < S.arrangement_quantity),
                             variant="outline", class_name="purchase-add-button"),
                         rx.el.button("Buy now",type="button",class_name="primary-button",
                             custom_attrs={"data-purchase-action":"buy"},
                             disabled=S.adding_arrangement | S.checking_out | S.customizer_loading | (S.busy_id != 0)),
                         spacing="2", width="100%", class_name="purchase-button-row"),
                     rx.cond((S.selected_remaining == 0) & (S.direct_remaining > 0),
-                        rx.text("Your cart already uses the remaining stock for these options. You can still buy one now.",class_name="purchase-note")),
+                        rx.text("Your cart already uses the remaining stock for these options. Buy now checks current availability separately.",class_name="purchase-note")),
                     spacing="2", align="end", class_name="customization-purchase-action"),
                 class_name="customization-footer")))
 
@@ -147,7 +162,7 @@ def _direct_purchase_content() -> rx.Component:
         rx.hstack(rx.vstack(
             rx.text("BUY NOW",class_name="customization-eyebrow"),
             rx.dialog.title("Your flower, ready to order",class_name="customization-title"),
-            rx.dialog.description("Buy one arrangement with your selected finishes. Other cart items stay saved.",
+            rx.dialog.description("Buy your selected quantity and finishes. Other cart items stay saved.",
                                   class_name="customization-description"),spacing="1",align="start"),
             rx.el.button("Close",type="button",custom_attrs={"data-purchase-action":"close"},
                 class_name="customization-close"),justify="between",align="start",spacing="4",class_name="customization-header"),
@@ -163,7 +178,7 @@ def _direct_purchase_content() -> rx.Component:
                 bouquet_preview(item["image"],item["wrap_image"],item["name"],"direct-purchase-art"),
                 rx.vstack(rx.heading(item["name"],as_="h3",size="4"),
                     rx.text(item["options_label"],class_name="cart-options"),
-                    rx.text("Quantity: 1",class_name="form-help"),
+                    rx.text("Quantity: ",item["quantity"],class_name="form-help"),
                     rx.text(item["availability"],class_name="form-help"),spacing="2",align="start"),
                 align="center",spacing="4",class_name="direct-purchase-item")),
             rx.text("Payment method",class_name="payment-heading",margin_top="20px"),
@@ -183,7 +198,7 @@ def _direct_purchase_content() -> rx.Component:
             rx.cond(S.checking_out,rx.text("Processing your demo payment...",role="status",class_name="inline-loading",margin_top="16px")),
             align="stretch",spacing="0",width="100%")),
             class_name="direct-purchase-body"),
-        rx.box(rx.vstack(rx.text("Total · 1 arrangement",class_name="purchase-label"),
+        rx.box(rx.vstack(rx.text("Order total",class_name="purchase-label"),
                          rx.text(rx.cond(S.buying_now,"Checking total...",S.direct_total),class_name="purchase-price"),spacing="1",align="start"),
             confirm_action(rx.button(rx.cond(S.checking_out,"Processing...","Pay with demo funds"),type="button",
                 loading=S.checking_out | S.buying_now,aria_busy=S.checking_out | S.buying_now,
@@ -191,7 +206,7 @@ def _direct_purchase_content() -> rx.Component:
                 width="100%",class_name="primary-button"),
                 "Buy this arrangement?", "Confirm " + S.direct_total + " using " +
                     rx.match(S.direct_payment_method,("gcash","GCash"),("maya","Maya"),"Bank card").to(str) +
-                    " demo funds for one arrangement. Your other cart items will stay saved. No real money will be charged.",
+                    " demo funds for your selected quantity. Other cart items stay saved. No real money will be charged.",
                 S.confirm_buy_now,confirm_label="Confirm demo payment",cancel_label="Review order"),
             class_name="customization-footer direct-purchase-footer"))
 

@@ -2,6 +2,7 @@
 import asyncio
 from secrets import token_hex
 from hashlib import sha256
+from decimal import Decimal
 
 import reflex as rx
 
@@ -10,10 +11,9 @@ from bloomcart.art_catalog import (FLOWERS, COLORS, WRAPS, RIBBON_COLORS, DEFAUL
 from bloomcart.inventory import COMPONENTS, ComponentField, demand, requirements
 from bloomcart.live import LIVE
 from bloomcart.backend import create_store
-from bloomcart.browser_session import read_cookie, session_script
 from bloomcart.settings import BACKEND
 from bloomcart.store import (ProductView, CartLine, OrderView, Unauthorized, Forbidden,
-                             Conflict, StorageUnavailable, ValidationError, LoginLimited, EmailVerificationRequired,
+                             Conflict, StorageUnavailable, ValidationError, LoginLimited,
                              selected_cart_summary, money)
 
 STORE = create_store()
@@ -44,6 +44,7 @@ class AppState(rx.State):
     petal_color: str = "rose"
     wrap_style: str = "silk_bow"
     ribbon_color: str = "blue"
+    arrangement_quantity: int = 1
     _selected_product_id: int = 0
     ready: bool = False
     loading: bool = False
@@ -57,18 +58,6 @@ class AppState(rx.State):
     signup_name: str = ""
     signup_email: str = ""
     signup_username: str = ""
-    google_setup_email: str = ""
-    google_setup_username: str = ""
-    google_password_required: bool = True
-    google_setup_error: str = ""
-    google_setup_errors: dict[str, str] = {}
-    completing_google: bool = False
-    verification_email: str = ""
-    verification_sent: bool = False
-    verification_error: str = ""
-    verification_notice: str = ""
-    checking_verification: bool = False
-    resending_verification: bool = False
     signup_error: str = ""
     signup_errors: dict[str, str] = {}
     signing_up: bool = False
@@ -143,11 +132,7 @@ class AppState(rx.State):
     receipt: OrderView = dict(EMPTY_ORDER)
     last_order_id: int = 0
     _auth_token: str = ""
-    _cookie_connection: str = ""
-    _google_id_token: str = ""
-    _google_role: str = "user"
-    _verification_id_token: str = ""
-    _verification_role: str = "user"
+    _auth_connection: str = ""
     _user_id: str = ""
     _last_feed_revision: int = -1
     _view: str = ""
@@ -223,31 +208,23 @@ class AppState(rx.State):
         self.ready = True
         self.sync_error = ""
 
-    def _restore_browser_session(self):
+    def _check_tab_session(self):
         connection = self.router.session.session_id
-        if connection and connection != self._cookie_connection:
-            self._cookie_connection = connection
-            self._auth_token = read_cookie(self.router.headers.cookie)
+        if connection and connection != self._auth_connection:
+            if self._auth_connection:
+                self._signed_out()
+            self._auth_connection = connection
 
-    def _remember_session(self):
-        self._cookie_connection = self.router.session.session_id
-        return rx.call_script(session_script(self._auth_token), callback=AppState.session_persisted)
+    def _enter_workspace(self):
+        self._auth_connection = self.router.session.session_id
+        return rx.redirect("/admin" if self.role == "admin" else "/shop", replace=True)
 
-    @rx.event
-    def session_persisted(self, saved: bool):
-        if saved is True and self._auth_token:
-            return rx.redirect("/admin" if self.role == "admin" else "/shop", replace=True)
-        self.login_error = self.signup_error = "We couldn't save your login in this browser. Please sign in again."
-
-    @rx.event
-    def session_cleared(self, cleared: bool):
-        return rx.redirect("/login", replace=True)
 
     def _search_signature(self):
         return (self._generation, self._view, self.page, self.search, self.archived_view, self.category_filter, self.sort_order)
 
     async def _refresh(self):
-        self._restore_browser_session()
+        self._check_tab_session()
         revision = LIVE.revision
         if self._view == "orders":
             snapshot = await asyncio.wait_for(asyncio.to_thread(STORE.order_history, self._auth_token, self.page), 8)
@@ -274,8 +251,6 @@ class AppState(rx.State):
         self.login_email = ""
         self.signup_name = self.signup_email = self.signup_error = ""
         self.signup_username = ""
-        self._clear_google_setup()
-        self._clear_email_verification()
         self.signup_errors = {}
         self.form_error, self.field_errors = "", {}
         self.edit_name = self.edit_category = self.edit_description = ""
@@ -291,12 +266,8 @@ class AppState(rx.State):
                 pass
         self._signed_out()
         self.login_error = "Please log in to continue."
-        return rx.redirect("/login",replace=True)
+        return rx.redirect("/",replace=True)
 
-    @rx.event
-    def set_login_role(self, value: str):
-        if isinstance(value,str) and value in {"admin","user"} and not self.signing_in:
-            self.login_role,self.login_error = value,""
 
     @rx.event
     def set_login_email(self, value: str):
@@ -305,30 +276,21 @@ class AppState(rx.State):
 
     @rx.event
     async def login(self, form_data: dict):
-        async for event in self._password_login(form_data, "user"):
+        async for event in self._password_login(form_data):
             yield event
 
-    @rx.event
-    async def login_admin(self, form_data: dict):
-        async for event in self._password_login(form_data, "admin"):
-            yield event
 
-    async def _password_login(self, form_data: dict, desired: str):
+    async def _password_login(self, form_data: dict):
         if self.signing_in or self.signing_up: return
         self.signing_in,self.login_error = True,""
         email = form_data.get("email","") if isinstance(form_data,dict) else ""
         password = form_data.get("password","") if isinstance(form_data,dict) else ""
-        # The form's handler selects the workspace, independently of a delayed
-        # page-load event. Store.login still verifies the database-owned role.
-        self.login_role = desired
+        # The authenticated account owns its role; form data cannot choose it.
         self.login_email = email[:254] if isinstance(email,str) else ""
         yield
         yield rx.set_value("login-password", "")
         try:
-            token,identity = await asyncio.to_thread(STORE.login,email,password,desired)
-        except EmailVerificationRequired as pending:
-            self._begin_email_verification(pending)
-            yield rx.redirect("/verify-email", replace=True)
+            token,identity = await asyncio.to_thread(STORE.login,email,password)
         except LoginLimited:
             self.login_error="Too many attempts. Please wait and try again."
         except Unauthorized:
@@ -338,7 +300,7 @@ class AppState(rx.State):
         else:
             self._clear_view()
             self._auth_token,self.role,self.user_name = token,identity.role,identity.name
-            yield self._remember_session()
+            yield self._enter_workspace()
         finally:
             # The password was transient form data, never a Reflex state variable.
             password = ""
@@ -346,7 +308,7 @@ class AppState(rx.State):
 
     @rx.event
     async def load_home(self):
-        self._restore_browser_session()
+        self._check_tab_session()
         self._view = ""
         self._clear_view()
         self.home_error = ""
@@ -366,9 +328,7 @@ class AppState(rx.State):
             self.checking_home = False
 
     async def _auth_entry(self, role: str):
-        self._restore_browser_session()
-        self._clear_google_setup()
-        self._clear_email_verification()
+        self._check_tab_session()
         self._view = ""
         self._clear_view()
         self.login_role, self.login_error = role, ""
@@ -388,10 +348,6 @@ class AppState(rx.State):
         async for event in self._auth_entry("user"):
             yield event
 
-    @rx.event
-    async def load_admin_login(self):
-        async for event in self._auth_entry("admin"):
-            yield event
 
     @rx.event
     async def load_signup(self):
@@ -414,175 +370,6 @@ class AppState(rx.State):
         if isinstance(value, str):
             self.signup_username = value[:24]
 
-    def _clear_google_setup(self):
-        self._google_id_token = ""
-        self.google_setup_email = self.google_setup_username = self.google_setup_error = ""
-        self.google_setup_errors = {}
-        self.google_password_required = True
-
-    def _clear_email_verification(self):
-        self._verification_id_token = ""
-        self.verification_email = self.verification_error = self.verification_notice = ""
-        self.verification_sent = False
-
-    def _begin_email_verification(self, pending):
-        self._auth_token = ""
-        self._view = ""
-        self._clear_view()
-        self._clear_google_setup()
-        self._clear_email_verification()
-        self._verification_id_token, self._verification_role = pending.id_token, pending.role
-        self.verification_email, self.verification_sent = pending.email, pending.sent
-        self.login_email = pending.email
-
-    @rx.event
-    def load_email_verification(self):
-        if not self._verification_id_token:
-            return rx.redirect("/login", replace=True)
-
-    @rx.event
-    def cancel_email_verification(self):
-        self._clear_email_verification()
-        return rx.redirect("/login", replace=True)
-
-    @rx.event
-    async def resend_verification_email(self):
-        if self.resending_verification or self.checking_verification:
-            return
-        if not self._verification_id_token or BACKEND != "firebase":
-            yield rx.redirect("/login", replace=True)
-            return
-        self.resending_verification, self.verification_error, self.verification_notice = True, "", ""
-        yield
-        try:
-            sent = await asyncio.to_thread(STORE.request_email_verification,
-                self._verification_id_token, self._verification_role)
-        except LoginLimited:
-            self.verification_error = "Please wait at least one minute before requesting another email."
-        except Unauthorized:
-            self.verification_error = "This verification session expired. Return to login and sign in again."
-        except StorageUnavailable:
-            self.verification_error = "We couldn't send the email. Please wait a minute and retry."
-        else:
-            if sent:
-                self.verification_sent = True
-                self.verification_notice = "Verification email sent. Check your inbox and spam folder."
-            else:
-                self.verification_notice = "Your email is confirmed. Select I've confirmed my email to continue."
-        finally:
-            self.resending_verification = False
-
-    @rx.event
-    async def check_email_verification(self):
-        if self.checking_verification or self.resending_verification:
-            return
-        if not self._verification_id_token or BACKEND != "firebase":
-            yield rx.redirect("/login", replace=True)
-            return
-        self.checking_verification, self.verification_error, self.verification_notice = True, "", ""
-        yield
-        try:
-            token, identity = await asyncio.to_thread(STORE.finish_email_verification,
-                self._verification_id_token, self._verification_role)
-        except EmailVerificationRequired:
-            self.verification_error = "Your email isn't confirmed yet. Open the link in your verification email first."
-        except Unauthorized:
-            self.verification_error = "This verification session expired. Return to login and sign in again."
-        except StorageUnavailable:
-            self.verification_error = "We couldn't check your email. Please try again."
-        else:
-            self._clear_email_verification()
-            self._clear_view()
-            self._auth_token, self.role, self.user_name = token, identity.role, identity.name
-            self.signup_name = self.signup_email = self.signup_username = ""
-            yield self._remember_session()
-        finally:
-            self.checking_verification = False
-
-    @rx.event
-    async def google_authenticated(self, result: dict):
-        if self.signing_in or self.signing_up or self.completing_google:
-            return
-        if BACKEND != "firebase":
-            self.login_error = "Google sign-in requires Firebase mode."
-            return
-        id_token = result.get("id_token", "") if isinstance(result, dict) else ""
-        self.signing_in, self.login_error, self.signup_error = True, "", ""
-        self._clear_google_setup()
-        yield
-        try:
-            token, identity, needs_setup, needs_password = await asyncio.to_thread(
-                STORE.google_login, id_token, self.login_role)
-        except Unauthorized:
-            self.login_error = self.signup_error = "Google sign-in couldn't verify this account for this login. Try again."
-        except (StorageUnavailable, LoginLimited):
-            self.login_error = self.signup_error = "Google sign-in is temporarily unavailable. Please try again."
-        else:
-            self._clear_view()
-            if needs_setup:
-                self._auth_token = ""
-                self._google_id_token, self._google_role = id_token, identity.role
-                self.google_setup_email = identity.email
-                self.google_setup_username = identity.username
-                self.google_password_required = needs_password
-                yield rx.redirect("/account/setup", replace=True)
-            else:
-                self._auth_token, self.role, self.user_name = token, identity.role, identity.name
-                yield self._remember_session()
-        finally:
-            id_token = ""
-            self.signing_in = False
-
-    @rx.event
-    def load_account_setup(self):
-        if not self._google_id_token:
-            return rx.redirect("/login", replace=True)
-
-    @rx.event
-    def set_google_setup_username(self, value: str):
-        if isinstance(value, str):
-            self.google_setup_username = value[:24]
-
-    @rx.event
-    def cancel_google_setup(self):
-        self._clear_google_setup()
-        return rx.redirect("/login", replace=True)
-
-    @rx.event
-    async def complete_google_setup(self, form_data: dict):
-        if self.completing_google:
-            return
-        if not self._google_id_token or BACKEND != "firebase":
-            yield rx.redirect("/login", replace=True)
-            return
-        self.completing_google, self.google_setup_error, self.google_setup_errors = True, "", {}
-        payload = form_data if isinstance(form_data, dict) else {}
-        username = payload.get("username", "")
-        self.google_setup_username = username[:24] if isinstance(username, str) else ""
-        yield
-        if self.google_password_required:
-            yield rx.set_value("google-password", "")
-            yield rx.set_value("google-password-confirmation", "")
-        try:
-            token, identity = await asyncio.to_thread(STORE.complete_google_signup,
-                self._google_id_token, self._google_role, payload)
-        except ValidationError as error:
-            self.google_setup_errors = error.errors
-            self.google_setup_error = "Check the highlighted fields."
-        except Unauthorized:
-            self._clear_google_setup()
-            self.login_error = "Your Google setup session expired. Continue with Google again."
-            yield rx.redirect("/login", replace=True)
-        except (StorageUnavailable, LoginLimited):
-            self.google_setup_error = "We couldn't finish setup. Retry, or continue with Google again if needed."
-        else:
-            self._clear_view()
-            self._clear_google_setup()
-            self._auth_token, self.role, self.user_name = token, identity.role, identity.name
-            yield self._remember_session()
-        finally:
-            payload = {}
-            self.completing_google = False
 
     @rx.event
     async def register(self, form_data: dict):
@@ -600,9 +387,6 @@ class AppState(rx.State):
         yield rx.set_value("signup-password-confirmation", "")
         try:
             token, identity = await asyncio.to_thread(STORE.register, payload)
-        except EmailVerificationRequired as pending:
-            self._begin_email_verification(pending)
-            yield rx.redirect("/verify-email", replace=True)
         except ValidationError as error:
             self.signup_errors = error.errors
             self.signup_error = "Check the highlighted fields."
@@ -614,7 +398,7 @@ class AppState(rx.State):
             self._clear_view()
             self._auth_token, self.role, self.user_name = token, identity.role, identity.name
             self.signup_name = self.signup_email = self.signup_username = ""
-            yield self._remember_session()
+            yield self._enter_workspace()
         finally:
             payload = {}
             self.signing_up = False
@@ -731,10 +515,9 @@ class AppState(rx.State):
         except StorageUnavailable:
             self.error="We couldn't log you out. Please try again."
         else:
-            clear_cookie = rx.call_script(session_script(token, clear=True), callback=AppState.session_cleared)
             self._signed_out()
             self.login_error=""
-            yield clear_cookie
+            yield rx.redirect("/", replace=True)
         finally:
             self.signing_out=False
 
@@ -994,6 +777,7 @@ class AppState(rx.State):
         self.buy_now_open = self.receipt_open = self.payment_success = False
         self.direct_items, self.buy_now_error = [], ""
         self.selected_product = dict(EMPTY_PRODUCT)
+        self.arrangement_quantity = 1
         self._selected_product_id = 0
         yield
         try:
@@ -1041,15 +825,30 @@ class AppState(rx.State):
             self.ribbon_color = value
 
     @rx.event
+    def change_arrangement_quantity(self, delta: int):
+        if (type(delta) is not int or delta not in {-1, 1} or self.adding_arrangement or
+                self.buying_now or self.checking_out or self.customizer_loading):
+            return
+        proposed = self.arrangement_quantity + delta
+        if 1 <= proposed <= 99 and (delta < 0 or proposed <= self.direct_remaining):
+            self.arrangement_quantity = proposed
+
+    @rx.var
+    def arrangement_total(self) -> str:
+        return money(int(Decimal(self.selected_product["price_input"] or "0") * 100) * self.arrangement_quantity)
+
+    @rx.event
     async def add_arrangement(self):
         if self.adding_arrangement or self.buying_now or self.busy_id or self.checking_out or not self._selected_product_id:
             return
         self.adding_arrangement, self.customizer_error = True, ""
         product_id = self._selected_product_id
         petal, wrap, ribbon = self.petal_color, self.wrap_style, self.ribbon_color
+        selection = {"product_id": product_id, "petal_color": petal, "wrap_style": wrap,
+                     "ribbon_color": ribbon, "quantity": self.arrangement_quantity}
         yield
         try:
-            await asyncio.to_thread(STORE.change_cart, self._auth_token, product_id, 1, petal, wrap, ribbon)
+            await asyncio.to_thread(STORE.add_arrangements, self._auth_token, selection)
         except (Unauthorized, Forbidden) as error:
             yield await self._denied(error)
         except Conflict as error:
@@ -1088,7 +887,8 @@ class AppState(rx.State):
             return
         self.buying_now, self.customizer_error = True, ""
         selection = {"product_id": product_id, "petal_color": self.petal_color,
-                     "wrap_style": self.wrap_style, "ribbon_color": self.ribbon_color}
+                     "wrap_style": self.wrap_style, "ribbon_color": self.ribbon_color,
+                     "quantity": self.arrangement_quantity}
         self._direct_selection, self._direct_request_key, self._direct_quote = selection, "", ""
         self.direct_items, self.direct_available, self.direct_total = [], False, "₱0.00"
         self.direct_payment_method = self.buy_now_error = ""

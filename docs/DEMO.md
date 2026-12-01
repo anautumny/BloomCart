@@ -3,14 +3,14 @@
 This walkthrough uses the local SQLite demo accounts. For Firebase mode, complete
 [the Firebase setup](FIREBASE.md) and use your own customer and admin accounts.
 
-Run the app, then open http://localhost:3001 in two independent browser sessions: a normal window and an incognito window, or two different browsers.
+Run the app, then open http://localhost:3001 in two tabs. Each tab logs in separately.
 
 ## 1. Log in to both roles
 
-- Normal window: scroll to the homepage footer, click Admin login, and use admin@bloomcart.local / AdminBloom!2026.
-- Incognito window: click Log in at the top right and use user@bloomcart.local / UserBloom!2026.
+- First tab: click Log in and use admin@bloomcart.local / AdminBloom!2026.
+- Second tab: click Log in at the top right and use user@bloomcart.local / UserBloom!2026.
 
-Admin opens the inventory dashboard. User opens the flower collection. The server checks the actual database role; User credentials on the Admin login page fail.
+Admin opens the inventory dashboard. User opens the flower collection. The server checks the actual database role; User accounts remain unable to open admin pages.
 
 The homepage stays public. Its top-right Sign up link opens registration: enter your name, a unique email and matching passwords of at least 8 characters. A successful signup logs the new User into the flower shop. Registration cannot create Admin accounts.
 

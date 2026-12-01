@@ -42,7 +42,7 @@ from bloomcart.store import (
     select_cart_lines, selected_cart_summary,
     Conflict, Forbidden, Identity, LoginLimited, StorageUnavailable, Store,
     Unauthorized, ValidationError, money, validate_product, validate_registration,
-    SEED_PRODUCTS, validate_username, EmailVerificationRequired, direct_item,
+    SEED_PRODUCTS, validate_username, direct_item,
 )
 
 # Allow tiny differences between Google's clock and the backend's clock.
@@ -218,7 +218,7 @@ class FirebaseStore:
             user = auth.get_user(session["uid"], app=self.app)
         except auth.UserNotFoundError:
             raise Unauthorized from None
-        if not user.email_verified or user.disabled or user.tokens_valid_after_timestamp > session["issued_at"] * 1000:
+        if user.disabled or user.tokens_valid_after_timestamp > session["issued_at"] * 1000:
             raise Unauthorized
         profile = self._read(self._ref("profiles", user.uid), transaction) or {}
         if profile.get("setup_complete") is False:
@@ -267,17 +267,16 @@ class FirebaseStore:
         except (auth.InvalidIdTokenError, auth.UserDisabledError, auth.UserNotFoundError, ValueError):
             raise Unauthorized from None
         actual = "admin" if claims.get("admin") is True else "user"
-        if actual != role:
+        if role is not None and actual != role:
             raise Unauthorized
         user = auth.get_user(claims["uid"], app=self.app)
         if not user.email or user.disabled or user.email.casefold() != claims.get("email", "").casefold():
             raise Unauthorized
         return claims, user
 
-    def _session(self, id_token, role):
+    def _session(self, id_token, role=None):
         claims, user = self._token_account(id_token, role)
-        if not user.email_verified:
-            raise EmailVerificationRequired(id_token, user.email, role)
+        actual_role = "admin" if claims.get("admin") is True else "user"
         profile = self._read(self._ref("profiles", claims["uid"])) or {}
         if profile.get("setup_complete") is False:
             raise Unauthorized
@@ -287,39 +286,18 @@ class FirebaseStore:
             "uid": claims["uid"], "issued_at": now, "expires_at": now + settings.SESSION_SECONDS,
             "expire_at": datetime.fromtimestamp(now + settings.SESSION_SECONDS, timezone.utc),
         }, timeout=5)
-        identity = Identity(user.uid, user.display_name or user.email, user.email, role, profile.get("username", ""))
+        identity = Identity(user.uid, user.display_name or user.email, user.email, actual_role, profile.get("username", ""))
         return token, identity
 
-    @available
-    def request_email_verification(self, id_token, role):
-        claims, user = self._token_account(id_token, role)
-        if user.email_verified:
-            return False
-        ref = self._ref("verification_requests", user.uid)
-        def reserve(tx):
-            previous = self._read(ref, tx)
-            now = self.clock()
-            if previous and now - previous["last_sent_at"] < 60:
-                raise LoginLimited
-            tx.set(ref, {"last_sent_at": now})
-        self._run(reserve)
-        self._auth_request("sendOobCode", {"requestType": "VERIFY_EMAIL", "idToken": id_token})
-        return True
-
-    @available
-    def finish_email_verification(self, id_token, role):
-        # Read the current Auth account, since the pending token may predate the
-        # email-link click. A client flag or stale JWT is never proof of verification.
-        return self._session(id_token, role)
 
     @available
     def whoami(self, token):
         return self._require(token)
 
     @available
-    def login(self, email, password, role):
+    def login(self, email, password, role=None):
         if (not isinstance(email, str) or len(email) > 254 or not isinstance(password, str)
-                or not 1 <= len(password) <= 256 or role not in {"user", "admin"}):
+                or not 1 <= len(password) <= 256 or (role is not None and role not in {"user", "admin"})):
             raise Unauthorized
         email = email.strip().casefold()
         if "@" not in email:
@@ -355,14 +333,8 @@ class FirebaseStore:
             auth.delete_user(data["localId"], app=self.app)
             raise
         # The public payload cannot supply custom claims or an admin role.
-        # Keep the account recoverable if mail delivery fails. Login returns the
-        # user to verification; no app session exists until the email is confirmed.
         auth.update_user(data["localId"], display_name=values["name"], app=self.app)
-        try:
-            sent = self.request_email_verification(data["idToken"], "user")
-        except (StorageUnavailable, LoginLimited):
-            sent = False
-        raise EmailVerificationRequired(data["idToken"], values["email"], "user", sent=sent)
+        return self._session(data["idToken"], "user")
 
     def _claim_username(self, uid, username, complete):
         username = validate_username(username)
@@ -387,56 +359,6 @@ class FirebaseStore:
                 tx.set(profile_ref, updated)
         self._run(commit)
 
-    def _google_identity(self, id_token, role):
-        if not isinstance(id_token, str) or not 20 <= len(id_token) <= 16000:
-            raise Unauthorized
-        try:
-            claims = auth.verify_id_token(id_token, app=self.app, check_revoked=True,
-                                          clock_skew_seconds=TOKEN_CLOCK_SKEW_SECONDS)
-        except auth.CertificateFetchError:
-            raise StorageUnavailable("Firebase verification certificates are temporarily unavailable. Please retry.") from None
-        except (auth.InvalidIdTokenError, auth.UserDisabledError, auth.UserNotFoundError, ValueError):
-            raise Unauthorized from None
-        if (claims.get("firebase", {}).get("sign_in_provider") != "google.com"
-                or not claims.get("email_verified") or not claims.get("email")
-                or not -TOKEN_CLOCK_SKEW_SECONDS <= self.clock() - claims.get("auth_time", 0) <= 300):
-            raise Unauthorized
-        actual_role = "admin" if claims.get("admin") is True else "user"
-        if actual_role != role:
-            raise Unauthorized
-        user = auth.get_user(claims["uid"], app=self.app)
-        if not user.email_verified:
-            raise Unauthorized
-        has_password = any(provider.provider_id == "password" for provider in user.provider_data)
-        return claims, user, has_password
-
-    @available
-    def google_login(self, id_token, role):
-        claims, user, has_password = self._google_identity(id_token, role)
-        profile = self._read(self._ref("profiles", user.uid)) or {}
-        if profile.get("username") and profile.get("setup_complete") and has_password:
-            token, identity = self._session(id_token, role)
-            return token, identity, False, False
-        identity = Identity(user.uid, user.display_name or claims["email"], claims["email"], role, profile.get("username", ""))
-        return "", identity, True, not has_password
-
-    @available
-    def complete_google_signup(self, id_token, role, payload):
-        claims, user, has_password = self._google_identity(id_token, role)
-        username = validate_username(payload.get("username", ""))
-        values = None
-        if not has_password:
-            values = validate_registration({**payload, "email": claims["email"],
-                "name": user.display_name or claims["email"], "username": username})
-        self._claim_username(user.uid, username, complete=False)
-        if values:
-            # Link password to the same Firebase UID using the Google-authenticated
-            # ID token. Never reset an existing account's password with Admin SDK.
-            linked = self._auth_request("update", {"idToken": id_token,
-                "password": values["password"], "returnSecureToken": True})
-            id_token = linked["idToken"]
-        self._claim_username(user.uid, username, complete=True)
-        return self._session(id_token, role)
 
     @available
     def logout(self, token):
@@ -565,7 +487,7 @@ class FirebaseStore:
             self.feed.publish(f"user:{uid}")
 
     def _change(self, cart, tx, product_id, delta, petal_color, wrap_style, ribbon_color):
-        if type(product_id) is not int or type(delta) is not int or delta not in {-1, 1}:
+        if type(product_id) is not int or type(delta) is not int or not (delta == -1 or 1 <= delta <= 99):
             raise Conflict("Choose a product and a valid quantity.")
         product = self._read(self._ref("products", product_id), tx)
         if not product:
@@ -593,11 +515,22 @@ class FirebaseStore:
 
     @available
     def change_cart(self, token, product_id, delta, petal_color="", wrap_style="silk_bow", ribbon_color="blue"):
+        if type(delta) is not int or delta not in {-1, 1}:
+            raise Conflict("Choose a valid quantity change.")
         self._mutate_cart(token, lambda cart, tx: self._change(
             cart, tx, product_id, delta, petal_color, wrap_style, ribbon_color), check_components=delta == 1)
 
     @available
+    def add_arrangements(self, token, selection):
+        item = direct_item(selection)
+        self._mutate_cart(token, lambda cart, tx: self._change(cart, tx,
+            item["product_id"], item["quantity"], item["petal_color"], item["wrap_style"], item["ribbon_color"]),
+            check_components=True)
+
+    @available
     def change_cart_line(self, token, line_id, delta):
+        if type(delta) is not int or delta not in {-1, 1}:
+            raise Conflict("Choose a valid quantity change.")
         def mutate(cart, tx):
             item = next((x for x in cart["lines"] if type(line_id) is int and x["line_id"] == line_id), None)
             if item is None:

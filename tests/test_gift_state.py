@@ -62,7 +62,7 @@ class GiftPresentationTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_loading_an_older_restyled_letter_uses_order_finishes_and_requests_a_resave(self):
         self.state.router = RouterData.from_router_data({"asPath": "/make-gift/42"})
-        self.account._restore_browser_session = lambda: None
+        self.account._check_tab_session = lambda: None
         old = {**EMPTY_GIFT, "id": "A" * 32, "sender": "Mia", "recipient": "Sam", "message": "Keep my note",
                "petal": "butter", "wrap": "parchment", "ribbon": "sage"}
         result = {"items": list(self.state.items), "selected_key": "0", "version": 3, "gift": old, "active": True}
@@ -86,4 +86,4 @@ class GiftPresentationTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.state.editor_ready)
         self.assertFalse(self.state.saving)
         paths = [str(value) for event in events if event is not None for key, value in event.args if str(key) == "path"]
-        self.assertIn('"/login"', paths)
+        self.assertIn('"/"', paths)

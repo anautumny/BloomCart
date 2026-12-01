@@ -40,7 +40,6 @@ def home() -> rx.Component:
             as_="main", class_name="home-main"),
         rx.box(rx.hstack(
             rx.text("BloomCart / A little joy, kept close.", size="1", color='var(--muted)'),
-            rx.link("Admin login", href="/admin/login", class_name="admin-entry"),
             justify="between", align="center", wrap="wrap", spacing="4", width="100%"),
             as_="footer", class_name="home-footer"),
         class_name="app-shell home-page",on_mount=set_color_mode("light"))

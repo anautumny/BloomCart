@@ -9,13 +9,11 @@ unselected arrangements in the cart. Nothing is selected automatically.
 
 ## Firebase database and authentication
 
-BloomCart supports **Firebase Authentication (Google and email/password)**, **unique usernames**, and **Cloud Firestore** for accounts, inventory, carts, orders and server sessions. New Google signups choose a username and create an app password on the account setup page. Returning users can use Google or log in with an email/username and password. Copy [.env.example](.env.example) to `.env`, fill in your project settings and local server-credential path, then follow [the Firebase setup guide](docs/FIREBASE.md). It includes Google provider/domain configuration, connection checks, optional catalog seeding, admin-account setup, Firestore rules and emulator tests.
+BloomCart uses Firebase Authentication with email/username and password, unique usernames, and Cloud Firestore. One `/login` screen serves customers and admins. Roles come from the database or trusted Firebase claims; public signup always creates a customer. Signup does not require email confirmation, and Google sign-in is removed.
 
-Firebase mode requires **email confirmation for email/password signups** before login or protected access. Signup sends a Firebase verification link and opens a confirmation page with resend support. Google uses its already verified email. Firebase mode also uses trusted custom claims for admin access, checks account status on protected requests, and keeps checkout stock changes/order creation atomic. Demo accounts are hidden and never seeded in Firebase. Without Firebase configuration, the original SQLite demo described below remains available. Existing SQLite data is preserved separately; it is not automatically migrated.
+Login is private to the current tab connection. New tabs and refreshed connections must log in again. Signed-out visits to `/shop`, `/cart`, `/orders`, `/admin`, or the gift editor return to the public homepage. No authentication token is saved in cookies or JavaScript storage. Password fields retain independent Show/Hide controls.
 
-Password fields on customer/admin login, signup and Google account setup include
-independent **Show/Hide** controls. Passwords start hidden; visibility changes stay
-in the browser and do not cause Firebase reads or writes.
+Copy [.env.example](.env.example) to `.env`, configure Firebase and local server credentials, then follow [the Firebase setup guide](docs/FIREBASE.md). Existing accounts, products, and orders are preserved. SQLite remains available as a separate local demo.
 
 This is an independent project. It has its own environment, database, assets, and ports. It does not import or connect to Flobit.
 
@@ -61,7 +59,7 @@ The public homepage opens first. Use Log in at the top right for customers; scro
 | Admin | admin@bloomcart.local | AdminBloom!2026 |
 | User | user@bloomcart.local | UserBloom!2026 |
 
-These are deliberately public classroom demo credentials for **SQLite mode only**, also shown under "Demo account" on its login pages. Their usernames are `admin` and `user`. Customers can also use Sign up to create their own User account with a name, unique username, email, and matching password of at least 8 characters. Public signup always creates a User; Admin accounts cannot be created there. Checkout is simulated. Google sign-in and required email verification are available in Firebase mode through the setup guide above.
+These are deliberately public classroom demo credentials for **SQLite mode only**. Their usernames are `admin` and `user`. Customers can also use Sign up to create their own User account with a name, unique username, email, and matching password of at least 8 characters. Public signup always creates a User; Admin accounts cannot be created there. Checkout is simulated. Firebase uses the same password-only flow without email confirmation.
 
 To demonstrate both roles, use a normal browser window for Admin and an incognito window or a different browser for User. Follow [the presentation walkthrough](docs/DEMO.md).
 
@@ -95,7 +93,7 @@ checkouts and stale admin edits cannot overwrite the remaining stock.
 | Requirement | Implemented behavior |
 | --- | --- |
 | Dual login and role protection | Separate customer and admin login pages; database-owned roles checked on every protected read and write; wrong-role routes redirect to the correct workspace |
-| Session/logout | Opaque HttpOnly session cookie and hashed database session; 8-hour expiry; confirmed logout revokes the session and clears visible account state |
+| Session/logout | Private tab-connection authentication and hashed database sessions; new tabs require login; confirmed logout revokes the current session |
 | Create/read/update | Admin product form, searchable paginated inventory, editable name/category/description/price/stock/artwork |
 | Delete/archive | Confirmed archival removes products from the storefront; Archived view supports restoration; order history stays intact |
 | Stock tags | Out of stock at 0; Low stock at 1-5; In stock at 6-49; Overstock at 50+ |
@@ -112,7 +110,7 @@ Shop and admin product search update as you type after a 300ms pause. Search has
 
 Buy now works with an empty cart. Its button pauses only while another request is running; opening the direct review checks current inventory on the server. The payment step explains any shortage and prevents an unavailable arrangement from being purchased. No Add to cart step is required.
 
-Customization, direct review and the paid receipt use one persistent dialog. Buy now immediately switches to a loading review while stock and price are checked, instead of closing one modal and opening another. Errors appear in the review with a retry action, and Back to customization retains the selected finishes.
+The customization dialog includes quantity −/+ controls and a live total. One Add to cart operation adds the selected quantity atomically; Buy now purchases that quantity without altering other cart items. Cart quantity controls remain available. Customization, direct review and the paid receipt use one persistent dialog. Buy now immediately switches to a loading review while stock and price are checked, instead of closing one modal and opening another. Errors appear in the review with a retry action, and Back to customization retains the selected finishes.
 Dialog dismissal and step navigation run in the browser, so Close does not wait for the server. Canceled requests cannot reopen the window, and a stalled checkout displays a retry message. Stock validation and order creation still run on the server. The standard test command also runs the browser-controller reducer checks with Node.
 
 Stock counts arrangements in this simulated flower shop. The binary bouquet is its product illustration. Styling a purchased flower's digital letter does not consume more stock. Closing an unchanged product editor is immediate; closing an edited one asks whether to discard changes. Canceling a confirmation preserves the current state and performs no database operation.
@@ -120,8 +118,7 @@ Stock counts arrangements in this simulated flower shop. The binary bouquet is i
 ## Public pages and accounts
 
 - / opens a public binary-flower homepage and never automatically redirects to login.
-- /login is customer login; /signup creates a User account.
-- /admin/login is reached through the homepage footer.
+- /login serves both roles; /signup creates a User account. There is no separate admin login.
 - /shop, /cart, /orders and /admin remain protected by database-backed role checks.
 - Signed-in visitors can return to the homepage and use its shop/dashboard link.
 - Signup validates a name, email, and matching 8-256 character password. Passwords are hashed; emails are normalized and unique without case distinctions.
@@ -214,11 +211,7 @@ Eight demo products and two accounts are seeded only when missing. Normal restar
 
 ## Session and live-update design
 
-SQLite passwords use salted PBKDF2-SHA256; Firebase mode uses Firebase Authentication. Raw passwords are never Reflex state variables. The database stores session-token hashes. The opaque session token is kept in private backend State and a host-only HttpOnly browser cookie, never JavaScript storage or serialized UI state. The selected workspace and other browser presentation values are never proof of identity or permission.
-
-Login lasts up to eight hours and is restored across tabs, refreshes and backend restarts in the same browser profile. A new connection restores its cookie and validates the existing database session, expiry and current permissions; it does not create another session document. Logout revokes the session, clears its cookie and wakes connected tabs using that session. Incognito windows and other browsers require their own login. After upgrading, sign in once to create the new cookie.
-
-The browser exchanges a single-use 30-second handoff for the cookie through `/auth/session`, restricted to configured frontend origins. Login navigation waits for that exchange. HTTPS API URLs use Secure cookies; local HTTP development uses HttpOnly/SameSite=Lax cookies. Deploy the frontend and API on the same site so browser cookie policies allow restoration. The handoff bridge and Reflex State target the existing single-process deployment.
+SQLite passwords use salted PBKDF2-SHA256; Firebase handles password authentication in hosted mode. The database stores hashed expiring sessions. The raw session token stays in private backend State for the current tab connection and is never stored in cookies, localStorage, or serialized UI state. A new tab or new connection starts signed out. Protected links send guests to the homepage. Database-owned roles remain mandatory on every protected operation; a customer cannot use admin events or pages.
 
 Live updates target **one backend process** on the local machine. Successful commits notify relevant Python subscribers; each client reloads its own authorized snapshot. Firebase uses shared 60-second display caches and a 60-second heartbeat by default; SQLite retains its 15-second heartbeat. Cart edits notify only their owner, and unchanged mutations skip writes. Authorization and transactional checkout always read fresh data. External Firebase edits may take up to two minutes to appear with the defaults. Customer history keeps the cached owner-filtered fallback, with optional indexed cursor queries for larger histories. See [Firebase configuration and read usage](docs/FIREBASE.md#readwrite-usage-and-freshness). Notifications carry no account or cart contents. Multiple worker processes or distributed deployment would need a shared notification mechanism and shared session storage; they are outside this classroom scope.
 
@@ -236,7 +229,6 @@ bloomcart/
   backend.py        Select SQLite or Firebase without automatic fallback
   firebase_store.py Firebase Auth identity checks and Firestore transactions
   firebase_setup.py Operator connection check, sample catalog and admin claims
-  google_auth.py    Browser popup bridge for Google sign-in; Python verifies tokens
   live.py           Commit notification subscriptions
   settings.py       Local paths, thresholds, page/session settings
   art.py            Python binary-flower SVG generator
@@ -272,7 +264,6 @@ Optional environment variables, set before starting the app:
 | BLOOMCART_BACKEND | sqlite | Choose `firebase` for Firebase Auth and Cloud Firestore |
 | FIREBASE_PROJECT_ID | unset | Firebase project to connect |
 | FIREBASE_API_KEY | unset | Project Web API Key for email/password authentication |
-| FIREBASE_AUTH_DOMAIN | <project-id>.firebaseapp.com | Auth domain from the Firebase Web app configuration |
 | GOOGLE_APPLICATION_CREDENTIALS | unset | Local service-account key path; omit for hosted Application Default Credentials |
 | FIRESTORE_DATABASE | (default) | Firestore database name |
 | BLOOMCART_DATABASE | data/bloomcart.sqlite3 | Separate SQLite file; parent folder is created |

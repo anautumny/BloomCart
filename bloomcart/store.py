@@ -32,20 +32,20 @@ class LoginLimited(Exception): pass
 
 
 def direct_item(selection: dict) -> dict:
-    """A direct purchase always means one arrangement, priced by the server."""
-    if not isinstance(selection, dict) or set(selection) != {"product_id", "petal_color", "wrap_style", "ribbon_color"}:
+    """Validate a bounded arrangement quantity; all prices remain server-owned."""
+    fields = {"product_id", "petal_color", "wrap_style", "ribbon_color"}
+    if not isinstance(selection, dict) or set(selection) not in (fields, fields | {"quantity"}):
         raise Conflict("Choose a flower and its finishing touches again.")
     if (type(selection["product_id"]) is not int or selection["product_id"] <= 0 or
             not isinstance(selection["petal_color"], str) or selection["petal_color"] not in COLORS or
             not isinstance(selection["wrap_style"], str) or selection["wrap_style"] not in WRAPS or
             not isinstance(selection["ribbon_color"], str) or selection["ribbon_color"] not in RIBBON_COLORS):
         raise Conflict("Choose an available flower, color, wrap and ribbon.")
-    return {**selection, "line_id": 0, "quantity": 1}
+    quantity = selection.get("quantity", 1)
+    if type(quantity) is not int or not 1 <= quantity <= 99:
+        raise Conflict("Choose a quantity from 1 to 99.")
+    return {**selection, "line_id": 0, "quantity": quantity}
 
-class EmailVerificationRequired(Exception):
-    def __init__(self, id_token: str, email: str, role: str, sent: bool = False):
-        self.id_token, self.email, self.role, self.sent = id_token, email, role, sent
-        super().__init__("Confirm your email before continuing.")
 
 class ValidationError(ValueError):
     def __init__(self, errors: dict[str, str]):
@@ -394,8 +394,8 @@ class Store:
     def whoami(self, token: str) -> Identity:
         with self.connection() as db: return self._require(db,token)
 
-    def login(self, email: str, password: str, role: str) -> tuple[str,Identity]:
-        if not isinstance(email,str) or not isinstance(password,str) or len(email)>254 or not 1 <= len(password)<=256 or not isinstance(role,str) or role not in {"admin","user"}:
+    def login(self, email: str, password: str, role: str | None = None) -> tuple[str,Identity]:
+        if not isinstance(email,str) or not isinstance(password,str) or len(email)>254 or not 1 <= len(password)<=256 or (role is not None and (not isinstance(role,str) or role not in {"admin","user"})):
             raise Unauthorized
         email = email.strip().casefold()
         identity = sha256(email.encode()).hexdigest()
@@ -408,7 +408,7 @@ class Store:
                 raise LoginLimited
             row = db.execute("SELECT * FROM users WHERE email=? OR username=?", (email,email)).fetchone()
             valid = verify_password(password,row["password_hash"] if row else DUMMY_HASH)
-            if row and valid and row["role"] == role:
+            if row and valid and (role is None or row["role"] == role):
                 db.execute("DELETE FROM login_attempts WHERE identity=?", (identity,))
                 db.execute("DELETE FROM sessions WHERE expires_at<=?", (now,))
                 token = secrets.token_urlsafe(48)
@@ -506,7 +506,7 @@ class Store:
         product = db.execute("SELECT * FROM products WHERE id=?", (item["product_id"],)).fetchone()
         if not product:
             raise Conflict("This flower is no longer available.")
-        return [{**dict(product), **item, "requested": 1}]
+        return [{**dict(product), **item, "requested": item["quantity"]}]
 
     def direct_preview(self, token: str, selection: dict) -> dict:
         with self.connection() as db:
@@ -586,7 +586,7 @@ class Store:
 
     def _change_arrangement(self, db: sqlite3.Connection, user: Identity, product_id: int, delta: int,
                             petal_color: str, wrap_style: str, ribbon_color: str) -> None:
-        if type(product_id) is not int or type(delta) is not int or delta not in {-1,1}:
+        if type(product_id) is not int or type(delta) is not int or not (delta == -1 or 1 <= delta <= 99):
             raise Conflict("Choose a product and a valid quantity.")
         product = db.execute("SELECT * FROM products WHERE id=?", (product_id,)).fetchone()
         if product is None:
@@ -623,12 +623,24 @@ class Store:
                     wrap_style: str = "silk_bow", ribbon_color: str = "blue") -> None:
         with self.connection(True) as db:
             user = self._require(db,token,"user")
+            if type(delta) is not int or delta not in {-1, 1}:
+                raise Conflict("Choose a valid quantity change.")
             self._change_arrangement(db,user,product_id,delta,petal_color,wrap_style,ribbon_color)
+        self.feed.publish()
+
+    def add_arrangements(self, token: str, selection: dict) -> None:
+        with self.connection(True) as db:
+            user = self._require(db, token, "user")
+            item = direct_item(selection)
+            self._change_arrangement(db, user, item["product_id"], item["quantity"],
+                item["petal_color"], item["wrap_style"], item["ribbon_color"])
         self.feed.publish()
 
     def change_cart_line(self, token: str, line_id: int, delta: int) -> None:
         with self.connection(True) as db:
             user = self._require(db,token,"user")
+            if type(delta) is not int or delta not in {-1, 1}:
+                raise Conflict("Choose a valid quantity change.")
             if type(line_id) is not int:
                 raise Conflict("That arrangement is no longer in your cart.")
             row = db.execute("SELECT * FROM cart_items WHERE line_id=? AND user_id=?", (line_id,user.id)).fetchone()

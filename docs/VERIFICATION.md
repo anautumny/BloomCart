@@ -2,6 +2,29 @@
 
 Verified on Windows with Python 3.13.18, Reflex 0.11.0 and Uvicorn 0.54.0.
 
+## Classroom authentication and modal quantity - 1 December 2026
+
+- Replaced the persistent cookie bridge with private authentication bound to the
+  current tab connection. New tabs ignore old cookies and signed-out protected
+  links return to the public homepage. Refresh/reconnect requires a fresh login.
+- One password login handles both roles using the database account or trusted
+  Firebase admin claim. Removed the separate admin login, Google sign-in/setup,
+  confirmation screens, verification-mail writes and their public handlers.
+  Registration accepts email/password immediately without marking email verified.
+- Added quantity −/+ and a live total to the flower modal. Add to cart submits
+  the selected quantity in one transaction; Buy now quotes/purchases that quantity.
+  Cart −/+ controls remain. Server checks enforce integer quantity, prices,
+  product stock and shared supplies, with no partial cart writes on failure.
+- Ordinary suite: 184 tests, 43 emulator-only skips, and 8 JavaScript controller
+  tests passed. Separate Auth/Firestore emulator suite: all 46 tests passed.
+  Transport tests cover tab isolation, ignored legacy cookies, role restrictions,
+  modal/cart quantities, direct checkout and preservation of unrelated cart items.
+- A once-per-document bootstrap resets copied framework routing IDs before
+  hydration, so a cloned tab starts independently without clearing its opener.
+  The exported HTML was checked to place it before the frontend module scripts.
+- Entries below describe earlier revisions; this section supersedes their
+  Google/email-confirmation and persistent-cookie behavior.
+
 ## Render deployment preparation - 1 December 2026
 
 - Added one Docker Web Service for the frontend and Python backend, using

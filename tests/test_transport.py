@@ -49,6 +49,7 @@ class FeedTests(unittest.IsolatedAsyncioTestCase):
 class Peer:
     def __init__(self,ws):
         self.ws,self.values,self.frames=ws,{},[]
+        self.redirects=[]
         self.states={}
         self.route="/login"
 
@@ -82,6 +83,8 @@ class Peer:
                 # The browser enqueues these server-scheduled lifecycle events.
                 for event in update.get("events",[]):
                     name=event.get("name","")
+                    if name == "_redirect":
+                        self.redirects.append(event.get("payload",{}).get("path"))
                     if name.endswith(".watch_changes") or name.endswith(".on_load_internal"):
                         self.send(name,event.get("payload",{}))
                 if predicate(self.values): return
@@ -92,12 +95,12 @@ class Peer:
         self.send(AppState.get_full_name()+"."+name,payload)
 
     def login(self,role):
-        self.route="/admin/login" if role=="admin" else "/login"
-        self.action("load_admin_login" if role=="admin" else "load_login")
-        self.until(lambda values:values.get("login_role")==role)
+        self.route="/login"
+        self.action("load_login")
+        self.until(lambda values:values.get("login_role")=="user")
         # Match browser FormData serialization, rather than bypassing the
         # frontend envelope with a plain dict. The form selects its handler.
-        self.action("login_admin" if role=="admin" else "login",{"form_data":{
+        self.action("login",{"form_data":{
             "__reflex_form_data__": [
                 ["email",role+"@bloomcart.local"],
                 ["password","AdminBloom!2026" if role=="admin" else "UserBloom!2026"]]}})
@@ -107,6 +110,79 @@ class Peer:
         self.until(lambda values:values.get("ready") and not values.get("loading",False))
 
 class ReflexTransportTests(unittest.TestCase):
+    def test_new_tab_ignores_legacy_cookie_and_protected_links_return_home(self):
+        with TemporaryDirectory() as directory:
+            store = Store(Path(directory)/"tab-isolation.sqlite3", LIVE)
+            store.initialize()
+            with patch.object(Store,"initialize"):
+                from bloomcart.bloomcart import app
+            with patch.object(state_module,"STORE",store), TestClient(app(),base_url="http://localhost:8001") as client:
+                def connect():
+                    return client.websocket_connect("ws://localhost:8001/_event/?EIO=4&transport=websocket&token="+uuid4().hex,
+                        headers={"origin":"http://localhost:3001","connection":"Upgrade","upgrade":"websocket"},
+                        subprotocols=["0.11.0"])
+                with connect() as first_ws:
+                    first=Peer(first_ws)
+                    first.start(); first.until(lambda values:"login_role" in values)
+                    first.login("user")
+                    legacy, _ = store.login("user@bloomcart.local","UserBloom!2026")
+                    client.cookies.set("bloomcart_session",legacy,domain="localhost.local",path="/")
+                    with connect() as second_ws:
+                        second=Peer(second_ws)
+                        second.start(); second.until(lambda values:"login_role" in values)
+                        second.route="/shop"
+                        second.action("load_shop")
+                        second.until(lambda values:"/" in second.redirects)
+                        self.assertEqual(second.values.get("role",""),"")
+                        self.assertEqual(second.values.get("products",[]),[])
+                    first.action("load_shop")
+                    first.until(lambda values:values.get("role")=="user" and values.get("ready"))
+                    first.redirects.clear()
+                    first.route="/admin"
+                    first.action("load_admin")
+                    first.until(lambda values:"/shop" in first.redirects)
+                    self.assertEqual(first.values.get("products",[]),[])
+
+    def test_modal_and_cart_quantity_controls_and_buy_now_use_the_selected_quantity(self):
+        with TemporaryDirectory() as directory:
+            store=Store(Path(directory)/"modal-quantity.sqlite3",LIVE)
+            store.initialize()
+            with patch.object(Store,"initialize"):
+                from bloomcart.bloomcart import app
+            with patch.object(state_module,"STORE",store), TestClient(app(),base_url="http://localhost:8001") as client:
+                with client.websocket_connect("/_event/?EIO=4&transport=websocket&token="+uuid4().hex,
+                    headers={"origin":"http://localhost:3001","connection":"Upgrade","upgrade":"websocket"},
+                    subprotocols=["0.11.0"]) as ws:
+                    user=Peer(ws)
+                    user.start(); user.until(lambda values:"login_role" in values)
+                    user.login("user")
+                    user.action("open_product",{"product_id":1})
+                    user.until(lambda values:values.get("customizer_open") and not values.get("customizer_loading"))
+                    user.action("change_arrangement_quantity",{"delta":1})
+                    user.until(lambda values:values.get("arrangement_quantity")==2)
+                    self.assertEqual(user.values["arrangement_total"],"\u20b11,098.00")
+                    user.action("add_arrangement")
+                    user.until(lambda values:values.get("cart_count")==2 and not values.get("adding_arrangement"))
+                    line_id=user.values["cart"][0]["line_id"]
+                    user.action("change_line",{"line_id":line_id,"delta":-1})
+                    user.until(lambda values:values.get("cart_count")==1 and not values.get("busy_id"))
+                    user.action("change_line",{"line_id":line_id,"delta":1})
+                    user.until(lambda values:values.get("cart_count")==2 and not values.get("busy_id"))
+                    user.action("open_product",{"product_id":2})
+                    user.until(lambda values:values.get("customizer_open") and not values.get("customizer_loading"))
+                    self.assertEqual(user.values["arrangement_quantity"],1)
+                    user.action("change_arrangement_quantity",{"delta":1})
+                    user.until(lambda values:values.get("arrangement_quantity")==2)
+                    user.action("prepare_buy_now")
+                    user.until(lambda values:values.get("buy_now_open") and not values.get("buying_now"))
+                    self.assertEqual(user.values["direct_items"][0]["quantity"],2)
+                    self.assertEqual(user.values["direct_total"],"\u20b1378.00")
+                    user.action("set_direct_payment_method",{"value":"maya"})
+                    user.action("confirm_buy_now")
+                    user.until(lambda values:values.get("receipt_open") and not values.get("checking_out"))
+                    self.assertEqual(user.values["cart_count"],2)
+                    self.assertEqual(user.values["receipt"]["total"],"\u20b1378.00")
+
     def test_admin_live_search_updates_and_clearing_restores_products_without_submit(self):
         with TemporaryDirectory() as directory:
             store = Store(Path(directory) / "admin-search.sqlite3", LIVE)
@@ -226,51 +302,6 @@ class ReflexTransportTests(unittest.TestCase):
                     user.action("logout")
                     user.until(lambda v: v.get("role") == "" and not v.get("signing_out"))
 
-    def test_cookie_restores_independent_tabs_and_revoked_cookie_is_rejected(self):
-        from bloomcart.browser_session import HANDOFFS, COOKIE_NAME
-        with TemporaryDirectory() as directory:
-            store = Store(Path(directory) / "tabs.sqlite3", LIVE)
-            store.initialize()
-            with patch.object(Store, "initialize"):
-                from bloomcart.bloomcart import app
-            token, _ = store.login("user@bloomcart.local", "UserBloom!2026", "user")
-            with patch.object(state_module, "STORE", store), TestClient(app(), base_url="http://localhost:8001") as client:
-                response = client.post("/auth/session", headers={"origin": "http://localhost:3001"},
-                                       json={"handoff": HANDOFFS.issue(token, "set")})
-                self.assertEqual(response.status_code, 200)
-                def connect():
-                    return client.websocket_connect(
-                        "ws://localhost:8001/_event/?EIO=4&transport=websocket&token=" + uuid4().hex,
-                        headers={"origin": "http://localhost:3001", "connection": "Upgrade", "upgrade": "websocket"},
-                        subprotocols=["0.11.0"])
-                # Separate Reflex client tokens simulate new tabs and restored
-                # connections after the in-memory tab state has been discarded.
-                for _ in range(2):
-                    with connect() as ws:
-                        peer = Peer(ws)
-                        peer.route = "/shop"
-                        peer.start(); peer.until(lambda values: "login_role" in values)
-                        peer.action("load_shop")
-                        peer.until(lambda values: values.get("ready") and not values.get("loading"))
-                        self.assertEqual(peer.values["role"], "user")
-                        self.assertTrue(peer.values["products"])
-                        transcript = "\n".join(peer.frames)
-                        self.assertNotIn(token, transcript)
-                        self.assertNotIn(COOKIE_NAME, transcript)
-                with store.connection() as db:
-                    self.assertEqual(db.execute("SELECT COUNT(*) FROM sessions").fetchone()[0], 1)
-                # A valid user cookie is never proof of an admin role.
-                with connect() as ws:
-                    peer = Peer(ws); peer.start(); peer.until(lambda values: "login_role" in values)
-                    peer.route = "/admin"; peer.action("load_admin")
-                    peer.until(lambda values: any('"/shop"' in frame for frame in peer.frames))
-                    self.assertFalse(peer.values.get("ready", False))
-                store.logout(token)
-                with connect() as ws:
-                    peer = Peer(ws); peer.start(); peer.until(lambda values: "login_role" in values)
-                    peer.route = "/shop"; peer.action("load_shop")
-                    peer.until(lambda values: values.get("login_error") == "Please log in to continue.")
-                    self.assertEqual(peer.values.get("role", ""), "")
 
     def test_user_checkout_pushes_admin_stock_and_order_without_refresh(self):
         with TemporaryDirectory() as directory:

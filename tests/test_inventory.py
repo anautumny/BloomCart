@@ -6,9 +6,10 @@ from bloomcart.store import Store
 from component_cases import ComponentInventoryCases
 from direct_cases import DirectCheckoutCases
 from cart_selection_cases import SelectedCartCases
+from quantity_cases import ArrangementQuantityCases
 
 
-class SQLiteComponentTests(SelectedCartCases, DirectCheckoutCases, ComponentInventoryCases, unittest.TestCase):
+class SQLiteComponentTests(ArrangementQuantityCases, SelectedCartCases, DirectCheckoutCases, ComponentInventoryCases, unittest.TestCase):
     def setUp(self):
         folder = TemporaryDirectory()
         self.addCleanup(folder.cleanup)

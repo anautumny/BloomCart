@@ -2,7 +2,7 @@
 
 One Render **Web Service** serves both the built frontend and the Python backend.
 Firebase remains responsible for authentication, products, carts and orders. The
-app and its HttpOnly session cookie share the same HTTPS origin.
+frontend and backend share the same HTTPS origin. Authentication stays private to each tab connection.
 
 Use the committed `Dockerfile`; do not create a Static Site. It includes Node 24
 and Python 3.13, builds the frontend once, and starts one Python process serving
@@ -16,8 +16,7 @@ both parts on Render's `PORT`. Source: [Reflex self-hosting](https://reflex.dev/
    Free plan and `/ping` as the health check. Alternatively, create a Web Service
    from that repository, select **Docker**, use `./Dockerfile`, and select Free.
 4. Set `FIREBASE_PROJECT_ID` and `FIREBASE_API_KEY` using the public Firebase Web
-   configuration already used by your local app. `FIREBASE_AUTH_DOMAIN` is optional
-   if the project's default `<project-id>.firebaseapp.com` domain is correct.
+   configuration already used by your local app.
 5. In the service's **Environment → Secret Files**, add a file named
    `firebase-service-account.json`. Use the contents of your existing local Firebase
    service-account JSON. Keep it in Render's secret-file editor; never commit the
@@ -29,8 +28,7 @@ both parts on Render's `PORT`. Source: [Reflex self-hosting](https://reflex.dev/
    supplies the public URL automatically. You do not need to set a backend URL,
    configure a second service, or run an additional database.
 
-The Firebase Web API key is public client configuration and is included in the
-Google sign-in UI. The service-account private key is separate: it is mounted
+The Firebase Web API key is used by the backend to authenticate passwords. The service-account private key is separate: it is mounted
 only at runtime and is excluded from both Git and the Docker build context.
 See [Render secret files](https://render.com/docs/configure-environment-variables).
 
@@ -38,24 +36,17 @@ For a custom domain, set `BLOOMCART_PUBLIC_URL` to its exact HTTPS origin, witho
 a path, and choose **Save, rebuild, and deploy**. Both the frontend and backend
 must be rebuilt together when changing this URL or Firebase's public config.
 
-## Enable Google sign-in
-
-In **Firebase Console → Authentication → Settings → Authorized domains**, add the
-service's exact hostname, for example `bloomcart-xxxx.onrender.com`, without
-`https://`. Add a custom hostname as well if you use one. Keep the Google provider
-enabled. Email/password registration continues to require email confirmation.
-
 ## Check the deployment
 
 - Open the service's public URL and its `/ping` endpoint.
-- Log in, then open `/shop` in another tab and verify the session is restored.
-- Search, customize a flower and add arrangements to your cart.
+- Log in, then open `/shop` in another tab and verify it returns to the homepage and requires a separate login.
+- Search, customize a flower, change its quantity using −/+, and add that quantity to your cart.
 - Select only the items you want to order and check the selected total.
 - Complete an intended demo payment; confirm the other cart items remain.
 - View My orders, create a flower letter, and open its shared URL while signed out.
-- Check admin access and logout across tabs.
+- Use the shared login for both roles and confirm customers cannot open admin pages.
 
-Keep **one instance and one worker**. Current Reflex UI state and cookie handoffs
+Keep **one instance and one worker**. Current Reflex UI state and tab authentication
 use process memory; durable accounts, sessions, inventory and orders use Firebase.
 Docker starts from the locked frontend packages in `reflex.lock/`.
 

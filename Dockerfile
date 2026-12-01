@@ -30,7 +30,6 @@ COPY scripts/render_build.py scripts/start_render.py ./scripts/
 # Public client configuration only. Never add a private key or session as ARG.
 ARG FIREBASE_PROJECT_ID
 ARG FIREBASE_API_KEY
-ARG FIREBASE_AUTH_DOMAIN
 ARG RENDER_EXTERNAL_URL
 ARG BLOOMCART_PUBLIC_URL
 RUN python scripts/render_build.py

@@ -78,7 +78,7 @@ class DirectCheckoutCases:
 
     def test_buy_now_rejects_invalid_selection_and_unverified_permissions(self):
         for selection in ({**self.selection, "product_id": True}, {**self.selection, "petal_color": "invalid"},
-                          {**self.selection, "quantity": 99}, {**self.selection, "price_cents": 1}):
+                          {**self.selection, "quantity": 100}, {**self.selection, "price_cents": 1}):
             with self.assertRaises(Conflict):
                 self.store.direct_preview(self.token, selection)
         with self.assertRaises(Unauthorized):

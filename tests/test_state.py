@@ -7,7 +7,7 @@ from threading import Event
 from reflex.istate.data import RouterData
 from unittest.mock import patch, Mock
 from bloomcart.state import AppState, EMPTY_ORDER
-from bloomcart.store import Identity, Unauthorized, StorageUnavailable, ValidationError, EmailVerificationRequired, LoginLimited, Conflict
+from bloomcart.store import Identity, Unauthorized, StorageUnavailable, ValidationError, LoginLimited, Conflict
 
 async def collect(generator):
     return [event async for event in generator]
@@ -164,18 +164,6 @@ class StateTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.state.form_open)
         self.assertTrue(self.state.product_dirty)
 
-    async def test_logout_clears_its_original_cookie_if_revocation_wakes_a_watcher(self):
-        from bloomcart.browser_session import HANDOFFS
-        def revoked(token):
-            self.state._auth_token = ""
-        with patch("bloomcart.state.STORE.logout", side_effect=revoked):
-            events = await collect(self.state.logout())
-        code = next(value for key, value in events[-1].args if str(key) == "javascript_code")
-        script = json.loads(str(code))
-        nonce = re.search(r'handoff: "([A-Za-z0-9_-]{43})"', script)[1]
-        self.assertEqual(HANDOFFS.consume(nonce, "clear"), "server-only-session-value")
-        self.assertNotIn("server-only-session-value", script)
-        self.assertFalse(self.state.signing_out)
 
     async def test_demo_checkout_requires_payment_selection_without_creating_an_order(self):
         with patch("bloomcart.state.STORE.checkout") as checkout:
@@ -192,7 +180,7 @@ class StateTests(unittest.IsolatedAsyncioTestCase):
         with patch("bloomcart.state.STORE.direct_preview", return_value=preview) as prepare, \
                 patch("bloomcart.state.STORE.change_cart") as change:
             await collect(self.state.prepare_buy_now())
-        self.assertEqual(prepare.call_args.args[1], {"product_id": 1, "petal_color": "sky", "wrap_style": "parchment", "ribbon_color": "sage"})
+        self.assertEqual(prepare.call_args.args[1], {"product_id": 1, "petal_color": "sky", "wrap_style": "parchment", "ribbon_color": "sage", "quantity": 1})
         change.assert_not_called()
         self.assertTrue(self.state.buy_now_open)
         self.assertTrue(self.state.customizer_open)
@@ -211,7 +199,7 @@ class StateTests(unittest.IsolatedAsyncioTestCase):
         with patch("bloomcart.state.STORE.direct_preview", return_value=preview) as prepare, \
                 patch("bloomcart.state.STORE.change_cart") as change:
             await collect(self.state.prepare_buy_now())
-        self.assertEqual(prepare.call_args.args[1], {"product_id": 3, "petal_color": "ivory", "wrap_style": "twine_cord", "ribbon_color": "blush"})
+        self.assertEqual(prepare.call_args.args[1], {"product_id": 3, "petal_color": "ivory", "wrap_style": "twine_cord", "ribbon_color": "blush", "quantity": 1})
         change.assert_not_called()
         self.assertTrue(self.state.buy_now_open)
         self.assertTrue(self.state.direct_available)
@@ -389,109 +377,12 @@ class StateTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("transient-secret",serialized)
         self.assertNotIn("server-only-session-value",serialized)
 
-    async def test_password_form_selects_workspace_despite_stale_page_state(self):
-        for expected, stale in (("admin", "user"), ("user", "admin")):
-            with self.subTest(workspace=expected):
-                self.state.login_role = stale
-                identity = Identity("uid", "Mia", "mia@example.com", expected)
-                handler = self.state.login_admin if expected == "admin" else self.state.login
-                with patch("bloomcart.state.STORE.login", return_value=("private-session", identity)) as login:
-                    events = await collect(handler({"email": "mia_bloom", "password": "PrivatePassword12"}))
-                login.assert_called_once_with("mia_bloom", "PrivatePassword12", expected)
-                self.assertEqual(self.state.role, expected)
-                self.assertNotIn("private-session", str(events[-1]))
-                redirect = self.state.session_persisted(True)
-                redirect_path = next(value for key, value in redirect.args if str(key) == "path")
-                self.assertEqual(str(redirect_path), '"/admin"' if expected == "admin" else '"/shop"')
-                self.assertFalse(self.state.signing_in)
-                self.assertNotIn("PrivatePassword12", str(self.state.dict()))
 
-    async def test_email_signup_opens_verification_without_issuing_an_app_session(self):
-        pending = EmailVerificationRequired("private-verification-token", "mia@example.com", "user", True)
-        with patch("bloomcart.state.STORE.register", side_effect=pending):
-            events = await collect(self.state.register({"name": "Mia", "email": "mia@example.com", "username": "mia_bloom",
-                "password": "PrivatePassword12", "password_confirmation": "PrivatePassword12"}))
-        self.assertTrue(events)
-        self.assertEqual(self.state._auth_token, "")
-        self.assertEqual(self.state.verification_email, "mia@example.com")
-        self.assertTrue(self.state.verification_sent)
-        self.assertNotIn("private-verification-token", str(self.state.dict()))
-        self.assertNotIn("PrivatePassword12", str(self.state.dict()))
 
-    async def test_unverified_login_opens_verification_and_confirmation_checks_server(self):
-        pending = EmailVerificationRequired("private-verification-token", "mia@example.com", "user")
-        with patch("bloomcart.state.STORE.login", side_effect=pending):
-            await collect(self.state.login({"email": "mia_bloom", "password": "PrivatePassword12"}))
-        store = Mock()
-        store.finish_email_verification.side_effect = pending
-        with patch("bloomcart.state.BACKEND", "firebase"), patch("bloomcart.state.STORE", store):
-            await collect(self.state.check_email_verification())
-        self.assertEqual(self.state._auth_token, "")
-        self.assertIn("isn't confirmed", self.state.verification_error)
-        self.assertFalse(self.state.checking_verification)
-        store.finish_email_verification.side_effect = None
-        store.finish_email_verification.return_value = ("verified-session", Identity("uid", "Mia", "mia@example.com", "user"))
-        with patch("bloomcart.state.BACKEND", "firebase"), patch("bloomcart.state.STORE", store):
-            await collect(self.state.check_email_verification())
-        self.assertEqual(self.state._auth_token, "verified-session")
-        self.assertEqual(self.state._verification_id_token, "")
 
-    async def test_verification_resend_cooldown_failure_and_cancel_preserve_no_session(self):
-        self.state._begin_email_verification(EmailVerificationRequired("private-token", "mia@example.com", "user"))
-        store = Mock()
-        store.request_email_verification.side_effect = LoginLimited
-        with patch("bloomcart.state.BACKEND", "firebase"), patch("bloomcart.state.STORE", store):
-            await collect(self.state.resend_verification_email())
-        self.assertIn("one minute", self.state.verification_error)
-        self.assertFalse(self.state.resending_verification)
-        self.assertFalse(self.state.verification_sent)
-        store.request_email_verification.side_effect = None
-        store.request_email_verification.return_value = True
-        with patch("bloomcart.state.BACKEND", "firebase"), patch("bloomcart.state.STORE", store):
-            await collect(self.state.resend_verification_email())
-        self.assertTrue(self.state.verification_sent)
-        self.state.cancel_email_verification()
-        self.assertEqual(self.state._verification_id_token, "")
-        self.assertEqual(self.state._auth_token, "")
 
-    async def test_new_google_account_gets_setup_without_a_shop_session(self):
-        store = Mock()
-        store.google_login.return_value = ("", Identity("google-uid", "Mia", "mia@example.com", "user"), True, True)
-        with patch("bloomcart.state.BACKEND", "firebase"), patch("bloomcart.state.STORE", store):
-            events = await collect(self.state.google_authenticated({"id_token": "private-google-id-token"}))
-        self.assertTrue(events)
-        self.assertEqual(self.state._auth_token, "")
-        self.assertEqual(self.state._google_id_token, "private-google-id-token")
-        self.assertEqual(self.state.google_setup_email, "mia@example.com")
-        self.assertTrue(self.state.google_password_required)
-        self.assertNotIn("private-google-id-token", str(self.state.dict()))
 
-    async def test_google_setup_validation_keeps_username_and_hides_password(self):
-        store = Mock()
-        store.complete_google_signup.side_effect = ValidationError({"username": "Taken"})
-        self.state._google_id_token = "private-google-id-token"
-        with patch("bloomcart.state.BACKEND", "firebase"), patch("bloomcart.state.STORE", store):
-            await collect(self.state.complete_google_setup({"username": "mia_bloom", "password": "PrivatePassword12",
-                "password_confirmation": "PrivatePassword12"}))
-        self.assertFalse(self.state.completing_google)
-        self.assertEqual(self.state.google_setup_username, "mia_bloom")
-        self.assertIn("username", self.state.google_setup_errors)
-        self.assertNotIn("PrivatePassword12", str(self.state.dict()))
 
-    async def test_google_setup_success_clears_pending_token_and_opens_session(self):
-        store = Mock()
-        store.complete_google_signup.return_value = ("new-session", Identity("google-uid", "Mia", "mia@example.com", "user", "mia_bloom"))
-        self.state._google_id_token = "private-google-id-token"
-        with patch("bloomcart.state.BACKEND", "firebase"), patch("bloomcart.state.STORE", store):
-            events = await collect(self.state.complete_google_setup({"username": "mia_bloom", "password": "PrivatePassword12",
-                "password_confirmation": "PrivatePassword12"}))
-        self.assertTrue(events)
-        self.assertEqual(self.state._google_id_token, "")
-        self.assertEqual(self.state._auth_token, "new-session")
-        self.assertEqual(self.state.role, "user")
-        self.state._google_id_token = "another-pending-token"
-        self.state.cancel_google_setup()
-        self.assertEqual(self.state._google_id_token, "")
 
     async def test_checkout_failure_keeps_cart_and_request_key_for_safe_retry(self):
         self.state.payment_method="gcash"
@@ -573,12 +464,6 @@ class StateTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.state.checking_home)
         self.assertEqual(self.state._auth_token, "server-only-session-value")
 
-    async def test_customer_and_admin_login_entries_set_their_own_workspace(self):
-        self.state._auth_token = ""
-        await collect(self.state.load_admin_login())
-        self.assertEqual(self.state.login_role, "admin")
-        await collect(self.state.load_login())
-        self.assertEqual(self.state.login_role, "user")
 
     async def test_signup_validation_keeps_name_email_and_never_serializes_passwords(self):
         with patch("bloomcart.state.STORE.register", side_effect=ValidationError({"email": "Already registered."})):
@@ -603,11 +488,27 @@ class StateTests(unittest.IsolatedAsyncioTestCase):
         self.state.customizer_open = True
         self.state._selected_product_id = 1
         self.state.petal_color, self.state.wrap_style, self.state.ribbon_color = "sky", "parchment", "sage"
-        with patch("bloomcart.state.STORE.change_cart", side_effect=StorageUnavailable):
+        with patch("bloomcart.state.STORE.add_arrangements", side_effect=StorageUnavailable):
             await collect(self.state.add_arrangement())
         self.assertTrue(self.state.customizer_open)
         self.assertTrue(self.state.customizer_error)
         self.assertFalse(self.state.adding_arrangement)
         self.assertEqual((self.state.petal_color,self.state.wrap_style,self.state.ribbon_color),("sky","parchment","sage"))
+
+    async def test_modal_quantity_controls_total_stock_bounds_and_single_batch_add(self):
+        from bloomcart.state import EMPTY_PRODUCT
+        self.state.selected_product = {**EMPTY_PRODUCT, "id": 1, "price_input": "549.00", "stock": 3}
+        self.state._selected_product_id = 1
+        self.state.change_arrangement_quantity(-1)
+        self.assertEqual(self.state.arrangement_quantity, 1)
+        for _ in range(5): self.state.change_arrangement_quantity(1)
+        self.assertEqual(self.state.arrangement_quantity, 3)
+        self.state.change_arrangement_quantity(-1)
+        self.assertEqual(self.state.arrangement_total, "\u20b11,098.00")
+        with patch("bloomcart.state.STORE.add_arrangements") as add, patch.object(AppState, "_refresh"):
+            await collect(self.state.add_arrangement())
+        add.assert_called_once()
+        self.assertEqual(add.call_args.args[1]["quantity"], 2)
+        self.assertFalse(self.state.adding_arrangement)
 
 if __name__=="__main__": unittest.main()

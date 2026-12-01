@@ -32,7 +32,7 @@ try {
     } elseif($Command -eq 'run'){Invoke-Uv run --frozen reflex run
     } elseif($Command -eq 'test'){
         Invoke-Uv run --frozen python -m unittest discover -s tests -v
-        & node --test tests/purchase_ui.test.cjs
+        & node --test tests/purchase_ui.test.cjs tests/tab_session.test.cjs
         if($LASTEXITCODE -ne 0){throw 'Purchase interaction tests failed.'}
     } elseif($Command -eq 'build'){
         $env:CI='1'
