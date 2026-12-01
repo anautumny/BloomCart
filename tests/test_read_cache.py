@@ -2,7 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 import unittest
-from bloomcart.read_cache import ReadCache
+from bloomcart.backend.read_cache import ReadCache
 
 
 class ReadCacheTests(unittest.TestCase):

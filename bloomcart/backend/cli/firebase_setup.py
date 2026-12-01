@@ -3,8 +3,8 @@ import argparse
 
 from firebase_admin import auth
 
-from bloomcart.firebase_store import FirebaseStore
-from bloomcart.store import StorageUnavailable
+from bloomcart.backend.persistence.firebase_store import FirebaseStore
+from bloomcart.domain.errors import StorageUnavailable
 
 
 def main():

@@ -24,8 +24,8 @@ def confirmation_content(title, description, action, *, confirm_label="Confirm",
 
 
 def logout_button(*, admin=False) -> rx.Component:
-    from bloomcart.state import AppState as S
-    from bloomcart.gift_state import GiftState as G
+    from bloomcart.backend.state import AppState as S
+    from bloomcart.backend.gift_state import GiftState as G
     return confirm_action(
         rx.button(rx.cond(S.signing_out, "Logging out...", "Log out"), type="button",
             disabled=S.signing_out | S.form_saving | S.component_saving | S.checking_out | S.adding_arrangement | S.buying_now | G.saving,

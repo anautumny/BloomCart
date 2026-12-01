@@ -2,7 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 from uuid import uuid4
-from bloomcart.store import Conflict, Forbidden, Unauthorized, ValidationError
+from bloomcart.domain.errors import Conflict, Forbidden, Unauthorized, ValidationError
 
 
 class ComponentInventoryCases:

@@ -5,10 +5,11 @@ import unittest
 from uuid import uuid4
 from xml.etree import ElementTree as ET
 
-from bloomcart.art import binary_flower_svg
-from bloomcart.art_catalog import RIBBON_COLORS
-from bloomcart.live import ChangeFeed
-from bloomcart.store import Store, Conflict, Forbidden
+from bloomcart.frontend.art import binary_flower_svg
+from bloomcart.domain.art_catalog import RIBBON_COLORS
+from bloomcart.backend.live import ChangeFeed
+from bloomcart.backend.persistence.sqlite_store import Store
+from bloomcart.domain.errors import Conflict, Forbidden
 
 class ArrangementTests(unittest.TestCase):
     def setUp(self):

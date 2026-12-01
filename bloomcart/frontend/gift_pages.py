@@ -1,11 +1,11 @@
 """Purchased-flower letter editor and an animated, account-free recipient page."""
 import reflex as rx
 from reflex.style import set_color_mode
-from bloomcart.components import header
-from bloomcart.gift_state import GiftState as G
-from bloomcart.gifts import GiftView, GIFT_THEMES
-from bloomcart.shopping import bouquet_preview
-from bloomcart.confirmations import confirm_action
+from bloomcart.frontend.components import header
+from bloomcart.backend.gift_state import GiftState as G
+from bloomcart.domain.gifts import GiftView, GIFT_THEMES
+from bloomcart.frontend.shopping import bouquet_preview
+from bloomcart.frontend.confirmations import confirm_action
 
 
 def _scene(data: rx.Var[GiftView], image, wrapping, preview=False) -> rx.Component:

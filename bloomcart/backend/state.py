@@ -6,15 +6,15 @@ from decimal import Decimal
 
 import reflex as rx
 
-from bloomcart.art_catalog import (FLOWERS, COLORS, WRAPS, RIBBON_COLORS, DEFAULT_COLORS, ARRANGEMENTS,
+from bloomcart.domain.art_catalog import (FLOWERS, COLORS, WRAPS, RIBBON_COLORS, DEFAULT_COLORS, ARRANGEMENTS,
                                   arrangement_kind, bouquet_image, wrap_image)
-from bloomcart.inventory import COMPONENTS, ComponentField, demand, requirements
-from bloomcart.live import LIVE
-from bloomcart.backend import create_store
-from bloomcart.settings import BACKEND
-from bloomcart.store import (ProductView, CartLine, OrderView, Unauthorized, Forbidden,
-                             Conflict, StorageUnavailable, ValidationError, LoginLimited,
-                             selected_cart_summary, money)
+from bloomcart.domain.inventory import COMPONENTS, ComponentField, demand, requirements
+from bloomcart.backend.live import LIVE
+from bloomcart.backend.factory import create_store
+from bloomcart.config.settings import BACKEND
+from bloomcart.domain.models import ProductView, CartLine, OrderView
+from bloomcart.domain.errors import Unauthorized, Forbidden, Conflict, StorageUnavailable, ValidationError, LoginLimited
+from bloomcart.domain.commerce import selected_cart_summary, money
 
 STORE = create_store()
 EMPTY_ORDER: OrderView = {"id":0,"reference":"","customer":"","total":"","summary":"","placed":"",

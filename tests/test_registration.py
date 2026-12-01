@@ -4,8 +4,9 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from bloomcart.live import ChangeFeed
-from bloomcart.store import Store, ValidationError, Unauthorized, Forbidden
+from bloomcart.backend.live import ChangeFeed
+from bloomcart.backend.persistence.sqlite_store import Store
+from bloomcart.domain.errors import ValidationError, Unauthorized, Forbidden
 
 class RegistrationTests(unittest.TestCase):
     def setUp(self):

@@ -1,7 +1,7 @@
 """Render deployment rejects localhost and keeps admin keys out of frontend builds."""
 from pathlib import Path
 import unittest
-from bloomcart.deployment import render_environment, https_origin
+from bloomcart.config.deployment import render_environment, https_origin
 
 
 class DeploymentTests(unittest.TestCase):

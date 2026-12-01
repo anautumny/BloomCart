@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const {readFileSync} = require('node:fs');
 const {join} = require('node:path');
 const vm = require('node:vm');
-const source = readFileSync(join(__dirname, '../bloomcart/tab_session.py'), 'utf8');
+const source = readFileSync(join(__dirname, '../bloomcart/frontend/tab_session.py'), 'utf8');
 const code = source.match(/TAB_BOOTSTRAP = r"""([\s\S]*?)"""/)[1];
 
 function tab(initial) {

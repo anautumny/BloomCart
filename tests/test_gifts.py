@@ -1,8 +1,8 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
-from bloomcart.live import ChangeFeed
-from bloomcart.store import Store
+from bloomcart.backend.live import ChangeFeed
+from bloomcart.backend.persistence.sqlite_store import Store
 from gift_cases import GiftCases
 
 

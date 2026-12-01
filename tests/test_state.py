@@ -6,8 +6,9 @@ import asyncio
 from threading import Event
 from reflex.istate.data import RouterData
 from unittest.mock import patch, Mock
-from bloomcart.state import AppState, EMPTY_ORDER
-from bloomcart.store import Identity, Unauthorized, StorageUnavailable, ValidationError, LoginLimited, Conflict
+from bloomcart.backend.state import AppState, EMPTY_ORDER
+from bloomcart.domain.models import Identity
+from bloomcart.domain.errors import Unauthorized, StorageUnavailable, ValidationError, LoginLimited, Conflict
 
 async def collect(generator):
     return [event async for event in generator]
@@ -27,7 +28,7 @@ class StateTests(unittest.IsolatedAsyncioTestCase):
     async def test_cart_selection_updates_total_without_store_reads_or_writes(self):
         self.state.cart = [self.cart_fixture(quantity=2), self.cart_fixture(2, 2, cents=18900)]
         self.state.cart_count = 3
-        with patch("bloomcart.state.STORE") as store:
+        with patch("bloomcart.backend.state.STORE") as store:
             self.state._sync_cart_selection()
             self.assertEqual((self.state.selected_cart_total, self.state.selected_cart_count), ("\u20b10.00", 0))
             self.assertFalse(self.state.selected_checkout_allowed)
@@ -61,7 +62,7 @@ class StateTests(unittest.IsolatedAsyncioTestCase):
     async def test_cart_selection_cannot_change_during_payment_and_empty_selection_cannot_checkout(self):
         self.state.cart = [self.cart_fixture()]
         self.state.payment_method = "gcash"
-        with patch("bloomcart.state.STORE.checkout") as checkout:
+        with patch("bloomcart.backend.state.STORE.checkout") as checkout:
             await collect(self.state.checkout())
         checkout.assert_not_called()
         self.assertIn("Select", self.state.payment_error)
@@ -76,7 +77,7 @@ class StateTests(unittest.IsolatedAsyncioTestCase):
         self.state.cart_count = 2
         self.state.payment_method = "maya"
         self.state.set_cart_selected(1, True)
-        with patch("bloomcart.state.STORE.checkout", return_value={**EMPTY_ORDER, "id": 42}) as checkout, \
+        with patch("bloomcart.backend.state.STORE.checkout", return_value={**EMPTY_ORDER, "id": 42}) as checkout, \
                 patch.object(AppState, "_refresh", side_effect=StorageUnavailable):
             await collect(self.state.checkout())
         self.assertEqual(checkout.call_args.kwargs, {"cart_line_ids": [1]})
@@ -92,7 +93,7 @@ class StateTests(unittest.IsolatedAsyncioTestCase):
         self.state.page = 4
         self.state.category_filter, self.state.sort_order = "Bouquets", "price_low"
         self.state.router = RouterData.from_router_data({"asPath": "/shop"})
-        with patch("bloomcart.state.STORE.snapshot", return_value={"query": "Rose"}) as snapshot, \
+        with patch("bloomcart.backend.state.STORE.snapshot", return_value={"query": "Rose"}) as snapshot, \
                 patch.object(AppState, "_apply"):
             await collect(self.state.search_catalog("Rose"))
         self.assertEqual(snapshot.call_args.args[1:4], ("user", 1, "Rose"))
@@ -108,7 +109,7 @@ class StateTests(unittest.IsolatedAsyncioTestCase):
                 if not release.wait(3):
                     raise RuntimeError("Search test did not release the request.")
             return {"query": args[3]}
-        with patch("bloomcart.state.STORE.snapshot", side_effect=snapshot) as reads, \
+        with patch("bloomcart.backend.state.STORE.snapshot", side_effect=snapshot) as reads, \
                 patch.object(AppState, "_apply") as apply:
             first = asyncio.create_task(collect(self.state.search_catalog("Daisy")))
             try:
@@ -126,7 +127,7 @@ class StateTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_search_ignores_debounced_text_from_before_a_clear_or_page_change(self):
         self.state.search_reset_epoch = 2
-        with patch("bloomcart.state.STORE.snapshot") as snapshot:
+        with patch("bloomcart.backend.state.STORE.snapshot") as snapshot:
             await collect(self.state.search_catalog("Old text", 1))
         snapshot.assert_not_called()
         self.assertEqual(self.state.search, "")
@@ -166,7 +167,7 @@ class StateTests(unittest.IsolatedAsyncioTestCase):
 
 
     async def test_demo_checkout_requires_payment_selection_without_creating_an_order(self):
-        with patch("bloomcart.state.STORE.checkout") as checkout:
+        with patch("bloomcart.backend.state.STORE.checkout") as checkout:
             await collect(self.state.checkout())
         checkout.assert_not_called()
         self.assertTrue(self.state.payment_error)
@@ -177,8 +178,8 @@ class StateTests(unittest.IsolatedAsyncioTestCase):
         self.state.customizer_open, self.state._selected_product_id = True, 1
         self.state.petal_color, self.state.wrap_style, self.state.ribbon_color = "sky", "parchment", "sage"
         preview = {"items": [], "total": "₱549.00", "quote": "private-direct-quote", "available": True}
-        with patch("bloomcart.state.STORE.direct_preview", return_value=preview) as prepare, \
-                patch("bloomcart.state.STORE.change_cart") as change:
+        with patch("bloomcart.backend.state.STORE.direct_preview", return_value=preview) as prepare, \
+                patch("bloomcart.backend.state.STORE.change_cart") as change:
             await collect(self.state.prepare_buy_now())
         self.assertEqual(prepare.call_args.args[1], {"product_id": 1, "petal_color": "sky", "wrap_style": "parchment", "ribbon_color": "sage", "quantity": 1})
         change.assert_not_called()
@@ -196,8 +197,8 @@ class StateTests(unittest.IsolatedAsyncioTestCase):
         self.state.selected_product = {**self.state.selected_product, "id": 3, "stock": 24}
         self.state.petal_color, self.state.wrap_style, self.state.ribbon_color = "ivory", "twine_cord", "blush"
         preview = {"items": [], "total": "₱429.00", "quote": "direct-quote", "available": True}
-        with patch("bloomcart.state.STORE.direct_preview", return_value=preview) as prepare, \
-                patch("bloomcart.state.STORE.change_cart") as change:
+        with patch("bloomcart.backend.state.STORE.direct_preview", return_value=preview) as prepare, \
+                patch("bloomcart.backend.state.STORE.change_cart") as change:
             await collect(self.state.prepare_buy_now())
         self.assertEqual(prepare.call_args.args[1], {"product_id": 3, "petal_color": "ivory", "wrap_style": "twine_cord", "ribbon_color": "blush", "quantity": 1})
         change.assert_not_called()
@@ -214,7 +215,7 @@ class StateTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.state.buy_now_open)
         self.assertTrue(self.state.buying_now)
         self.assertTrue(self.state.customizer_open)
-        with patch("bloomcart.state.STORE.direct_preview", side_effect=StorageUnavailable):
+        with patch("bloomcart.backend.state.STORE.direct_preview", side_effect=StorageUnavailable):
             await collect(operation)
         self.assertTrue(self.state.buy_now_open)
         self.assertFalse(self.state.buying_now)
@@ -234,7 +235,7 @@ class StateTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.state.customizer_open)
         self.assertFalse(self.state.buy_now_open)
         self.assertFalse(self.state.buying_now)
-        with patch("bloomcart.state.STORE.direct_preview", return_value={"items": [], "total": "₱429.00", "quote": "old", "available": True}):
+        with patch("bloomcart.backend.state.STORE.direct_preview", return_value={"items": [], "total": "₱429.00", "quote": "old", "available": True}):
             await collect(operation)
         self.assertFalse(self.state.customizer_open)
         self.assertFalse(self.state.direct_available)
@@ -256,7 +257,7 @@ class StateTests(unittest.IsolatedAsyncioTestCase):
         await anext(operation)
         self.assertTrue(self.state.checking_out)
         self.state.close_purchase(self.state.purchase_epoch)
-        with patch("bloomcart.state.STORE.checkout", return_value={**EMPTY_ORDER, "id": 42}) as checkout:
+        with patch("bloomcart.backend.state.STORE.checkout", return_value={**EMPTY_ORDER, "id": 42}) as checkout:
             await collect(operation)
         checkout.assert_called_once()
         self.assertFalse(self.state.customizer_open)
@@ -274,7 +275,7 @@ class StateTests(unittest.IsolatedAsyncioTestCase):
         self.state.buy_now_open = self.state.direct_available = True
         self.state._direct_selection = {"product_id": 1, "petal_color": "rose", "wrap_style": "silk_bow", "ribbon_color": "blue"}
         self.state._direct_quote = "quote"
-        with patch("bloomcart.state.STORE.checkout", side_effect=StorageUnavailable) as checkout:
+        with patch("bloomcart.backend.state.STORE.checkout", side_effect=StorageUnavailable) as checkout:
             await collect(self.state.confirm_buy_now())
             checkout.assert_not_called()
             self.assertTrue(self.state.buy_now_error)
@@ -336,7 +337,7 @@ class StateTests(unittest.IsolatedAsyncioTestCase):
         self.state.component_entries = {key: "10"}
         self.state.component_config_version = 1
         self.state.component_tracking_edit = True
-        with patch("bloomcart.state.STORE.set_component_stock", side_effect=Conflict("Reload quantities")) as save:
+        with patch("bloomcart.backend.state.STORE.set_component_stock", side_effect=Conflict("Reload quantities")) as save:
             await collect(self.state.save_component_stock({key: "12"}))
         save.assert_called_once_with("server-only-session-value", {key: "12"}, {key: 3}, True, 1)
         self.assertTrue(self.state.component_dirty)
@@ -349,7 +350,7 @@ class StateTests(unittest.IsolatedAsyncioTestCase):
         receipt = {"id": 42, "reference": "BC-00042", "customer": "Mia", "total": "100.00", "summary": "1 x Rose", "placed": "30 Nov 2026"}
         result = {"identity": Identity("uid", "Mia", "mia@example.com", "user"), "orders": [receipt],
                   "page": 2, "pages": 3, "total": 30, "cart_count": 4}
-        with patch("bloomcart.state.STORE.order_history", return_value=result), patch("bloomcart.state.STORE.snapshot") as shop:
+        with patch("bloomcart.backend.state.STORE.order_history", return_value=result), patch("bloomcart.backend.state.STORE.snapshot") as shop:
             await self.state._refresh()
         shop.assert_not_called()
         self.assertTrue(self.state.ready)
@@ -360,7 +361,7 @@ class StateTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.state.history_total, 0)
 
     async def test_history_receipt_opening_uses_server_ownership_check_and_clears_pending(self):
-        with patch("bloomcart.state.STORE.receipt", side_effect=StorageUnavailable) as receipt:
+        with patch("bloomcart.backend.state.STORE.receipt", side_effect=StorageUnavailable) as receipt:
             await collect(self.state.open_order_receipt(42))
         receipt.assert_called_once_with("server-only-session-value", 42)
         self.assertFalse(self.state.receipt_open)
@@ -368,7 +369,7 @@ class StateTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.state.error)
 
     async def test_failed_login_clears_pending_and_keeps_email_without_password_state(self):
-        with patch("bloomcart.state.STORE.login",side_effect=Unauthorized):
+        with patch("bloomcart.backend.state.STORE.login",side_effect=Unauthorized):
             await collect(self.state.login({"email":"person@example.com","password":"transient-secret"}))
         self.assertFalse(self.state.signing_in)
         self.assertEqual(self.state.login_email,"person@example.com")
@@ -391,7 +392,7 @@ class StateTests(unittest.IsolatedAsyncioTestCase):
         self.state.cart_count=2
         self.state.cart_total="10.00"
         self.state._cart_quote="server-quote"
-        with patch("bloomcart.state.STORE.checkout",side_effect=StorageUnavailable):
+        with patch("bloomcart.backend.state.STORE.checkout",side_effect=StorageUnavailable):
             events=await collect(self.state.checkout())
         first_key=self.state._checkout_key
         self.assertEqual(len(first_key),32)
@@ -400,7 +401,7 @@ class StateTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.state.receipt_open)
         self.assertIn("retry",self.state.error)
         self.assertFalse(any(event is not None for event in events))
-        with patch("bloomcart.state.STORE.checkout",side_effect=StorageUnavailable) as checkout:
+        with patch("bloomcart.backend.state.STORE.checkout",side_effect=StorageUnavailable) as checkout:
             await collect(self.state.checkout())
         self.assertEqual(checkout.call_args.args[1],first_key)
 
@@ -408,7 +409,7 @@ class StateTests(unittest.IsolatedAsyncioTestCase):
         self.state.new_product()
         self.state.set_edit_name("A new bouquet")
         self.state.set_edit_price("1.234")
-        with patch("bloomcart.state.STORE.create_product",side_effect=ValidationError({"price":"Use two decimal places."})):
+        with patch("bloomcart.backend.state.STORE.create_product",side_effect=ValidationError({"price":"Use two decimal places."})):
             await collect(self.state.save_product({"name":self.state.edit_name,"price":self.state.edit_price}))
         self.assertTrue(self.state.form_open)
         self.assertFalse(self.state.form_saving)
@@ -417,7 +418,7 @@ class StateTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("price",self.state.field_errors)
 
     async def test_duplicate_save_while_pending_or_after_closed_form_is_ignored(self):
-        with patch("bloomcart.state.STORE.create_product") as create:
+        with patch("bloomcart.backend.state.STORE.create_product") as create:
             await collect(self.state.save_product({}))
             self.state.form_open=self.state.form_saving=True
             await collect(self.state.save_product({}))
@@ -429,7 +430,7 @@ class StateTests(unittest.IsolatedAsyncioTestCase):
         self.state.cart_count=3
         self.state.form_open=self.state.receipt_open=True
         self.state.edit_name="Unsaved draft"
-        with patch("bloomcart.state.STORE.snapshot",side_effect=Unauthorized):
+        with patch("bloomcart.backend.state.STORE.snapshot",side_effect=Unauthorized):
             await collect(self.state.retry())
         self.assertEqual(self.state._auth_token,"")
         self.assertEqual(self.state.role,"")
@@ -441,7 +442,7 @@ class StateTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.state.loading)
 
     async def test_login_page_recognizes_existing_server_session(self):
-        with patch("bloomcart.state.STORE.whoami",return_value=Identity(2,"Ava","user@bloomcart.local","user")):
+        with patch("bloomcart.backend.state.STORE.whoami",return_value=Identity(2,"Ava","user@bloomcart.local","user")):
             events=await collect(self.state.load_login())
         self.assertEqual(self.state._auth_token,"server-only-session-value")
         self.assertTrue(events)
@@ -451,14 +452,14 @@ class StateTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await collect(self.state.load_home()), [])
         self.assertEqual(self.state.role, "")
         self.state._auth_token = "server-only-session-value"
-        with patch("bloomcart.state.STORE.whoami", return_value=Identity(2, "Ava", "user@bloomcart.local", "user")):
+        with patch("bloomcart.backend.state.STORE.whoami", return_value=Identity(2, "Ava", "user@bloomcart.local", "user")):
             events = await collect(self.state.load_home())
         self.assertFalse(any(event is not None for event in events))
         self.assertEqual(self.state.role, "user")
         self.assertFalse(self.state.checking_home)
 
     async def test_public_home_recovers_from_session_check_failure(self):
-        with patch("bloomcart.state.STORE.whoami", side_effect=StorageUnavailable):
+        with patch("bloomcart.backend.state.STORE.whoami", side_effect=StorageUnavailable):
             await collect(self.state.load_home())
         self.assertTrue(self.state.home_error)
         self.assertFalse(self.state.checking_home)
@@ -466,7 +467,7 @@ class StateTests(unittest.IsolatedAsyncioTestCase):
 
 
     async def test_signup_validation_keeps_name_email_and_never_serializes_passwords(self):
-        with patch("bloomcart.state.STORE.register", side_effect=ValidationError({"email": "Already registered."})):
+        with patch("bloomcart.backend.state.STORE.register", side_effect=ValidationError({"email": "Already registered."})):
             await collect(self.state.register({"name": "Mia", "email": "mia@example.com",
                                                "password": "SignupSecret12", "password_confirmation": "SignupSecret12"}))
         self.assertEqual(self.state.signup_name, "Mia")
@@ -476,7 +477,7 @@ class StateTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("SignupSecret12", str(self.state.dict()))
 
     async def test_signup_failure_resets_pending_and_does_not_claim_success(self):
-        with patch("bloomcart.state.STORE.register", side_effect=StorageUnavailable):
+        with patch("bloomcart.backend.state.STORE.register", side_effect=StorageUnavailable):
             events = await collect(self.state.register({"name": "Mia", "email": "mia@example.com"}))
         self.assertTrue(self.state.signup_error)
         self.assertFalse(self.state.signing_up)
@@ -488,7 +489,7 @@ class StateTests(unittest.IsolatedAsyncioTestCase):
         self.state.customizer_open = True
         self.state._selected_product_id = 1
         self.state.petal_color, self.state.wrap_style, self.state.ribbon_color = "sky", "parchment", "sage"
-        with patch("bloomcart.state.STORE.add_arrangements", side_effect=StorageUnavailable):
+        with patch("bloomcart.backend.state.STORE.add_arrangements", side_effect=StorageUnavailable):
             await collect(self.state.add_arrangement())
         self.assertTrue(self.state.customizer_open)
         self.assertTrue(self.state.customizer_error)
@@ -496,7 +497,7 @@ class StateTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((self.state.petal_color,self.state.wrap_style,self.state.ribbon_color),("sky","parchment","sage"))
 
     async def test_modal_quantity_controls_total_stock_bounds_and_single_batch_add(self):
-        from bloomcart.state import EMPTY_PRODUCT
+        from bloomcart.backend.state import EMPTY_PRODUCT
         self.state.selected_product = {**EMPTY_PRODUCT, "id": 1, "price_input": "549.00", "stock": 3}
         self.state._selected_product_id = 1
         self.state.change_arrangement_quantity(-1)
@@ -505,7 +506,7 @@ class StateTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.state.arrangement_quantity, 3)
         self.state.change_arrangement_quantity(-1)
         self.assertEqual(self.state.arrangement_total, "\u20b11,098.00")
-        with patch("bloomcart.state.STORE.add_arrangements") as add, patch.object(AppState, "_refresh"):
+        with patch("bloomcart.backend.state.STORE.add_arrangements") as add, patch.object(AppState, "_refresh"):
             await collect(self.state.add_arrangement())
         add.assert_called_once()
         self.assertEqual(add.call_args.args[1]["quantity"], 2)

@@ -1,5 +1,10 @@
 # Connect BloomCart to Firebase
 
+See [the Firestore schema](FIRESTORE_SCHEMA.md) and
+[collection consolidation guide](FIRESTORE_MIGRATION.md) for the organized
+`users`, `products`, `orders`, `gifts` and `system` layout. Existing databases
+remain compatible until the reviewed migration is applied with all apps stopped.
+
 BloomCart uses email/username and password, unique usernames, and Cloud Firestore. One login screen routes accounts by trusted role. Email confirmation and Google login are removed. Authentication stays in private server State for the current tab connection; new tabs must sign in separately.
 
 ## 1. Prepare your Firebase project
@@ -52,14 +57,14 @@ check your Firebase connection:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev.ps1 setup
-.venv\Scripts\python.exe -m bloomcart.firebase_setup check
+.venv\Scripts\python.exe -m bloomcart.backend.cli.firebase_setup check
 ```
 
 For a small sample catalog, run this optional command once. It creates products
 only; it never creates demo accounts or resets existing inventory:
 
 ```powershell
-.venv\Scripts\python.exe -m bloomcart.firebase_setup seed-catalog
+.venv\Scripts\python.exe -m bloomcart.backend.cli.firebase_setup seed-catalog
 ```
 
 Alternatively, create products from the admin dashboard after granting admin
@@ -83,7 +88,7 @@ Usernames contain 3–24 ASCII letters, numbers or underscores and are unique wi
 To give an existing account admin access, run this operator command locally:
 
 ```powershell
-.venv\Scripts\python.exe -m bloomcart.firebase_setup grant-admin your-email@example.com
+.venv\Scripts\python.exe -m bloomcart.backend.cli.firebase_setup grant-admin your-email@example.com
 ```
 
 Log in again at http://localhost:3001/login. This command sets the trusted
@@ -92,7 +97,7 @@ cannot grant admin access. It preserves unrelated custom claims and revokes old
 sessions. To remove admin access:
 
 ```powershell
-.venv\Scripts\python.exe -m bloomcart.firebase_setup revoke-admin your-email@example.com
+.venv\Scripts\python.exe -m bloomcart.backend.cli.firebase_setup revoke-admin your-email@example.com
 ```
 
 ## 4. Apply Firestore rules
@@ -110,6 +115,10 @@ BloomCart therefore enforces account status, session expiry, role, cart ownershi
 and receipt ownership in Python on every protected operation.
 
 ## Stored data and behavior
+
+Account metadata and a professor-visible salted password hash are grouped in
+`profiles/{uid}`. `usernames/{username}` remains a UID-only uniqueness index.
+See [the account schema and backed-up maintenance workflow](FIRESTORE_SCHEMA.md).
 
 Customers can open **My orders** from the shop/cart header or visit `/orders`.
 Their purchase history is shown newest first, 12 orders per page, with dates,

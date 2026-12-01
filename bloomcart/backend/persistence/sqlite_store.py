@@ -2,11 +2,8 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
-from collections import Counter
-from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from decimal import Decimal, InvalidOperation
-from hashlib import pbkdf2_hmac, sha256
+from hashlib import sha256
 import hmac
 import json
 import os
@@ -15,227 +12,21 @@ import re
 import secrets
 import sqlite3
 from time import time
-from typing import Callable, Iterator, TypedDict, NotRequired
+from typing import Callable, Iterator
 
-from bloomcart.art_catalog import (FLOWERS, COLORS, WRAPS, RIBBON_COLORS, DEFAULT_COLORS,
-    bouquet_image, wrap_image, arrangement_label, arrangement_kind, product_image, ARRANGEMENTS)
-from bloomcart.live import LIVE, ChangeFeed
-from bloomcart.settings import LOW_STOCK, OVERSTOCK, PAGE_SIZE, SESSION_SECONDS
-from bloomcart.inventory import apply_availability, demand, validate_quantities
-from bloomcart.gifts import PAYMENTS, payment_label, purchased_flower, validate_gift, public_gift
+from bloomcart.domain.art_catalog import (COLORS, WRAPS, RIBBON_COLORS, DEFAULT_COLORS,
+    bouquet_image, wrap_image, arrangement_label, arrangement_kind, ARRANGEMENTS)
+from bloomcart.backend.live import LIVE, ChangeFeed
+from bloomcart.config.settings import LOW_STOCK, PAGE_SIZE, SESSION_SECONDS
+from bloomcart.domain.inventory import apply_availability, demand, validate_quantities
+from bloomcart.domain.gifts import PAYMENTS, payment_label, purchased_flower, validate_gift, public_gift
 
-class Unauthorized(Exception): pass
-class Forbidden(Exception): pass
-class StorageUnavailable(Exception): pass
-class Conflict(Exception): pass
-class LoginLimited(Exception): pass
-
-
-def direct_item(selection: dict) -> dict:
-    """Validate a bounded arrangement quantity; all prices remain server-owned."""
-    fields = {"product_id", "petal_color", "wrap_style", "ribbon_color"}
-    if not isinstance(selection, dict) or set(selection) not in (fields, fields | {"quantity"}):
-        raise Conflict("Choose a flower and its finishing touches again.")
-    if (type(selection["product_id"]) is not int or selection["product_id"] <= 0 or
-            not isinstance(selection["petal_color"], str) or selection["petal_color"] not in COLORS or
-            not isinstance(selection["wrap_style"], str) or selection["wrap_style"] not in WRAPS or
-            not isinstance(selection["ribbon_color"], str) or selection["ribbon_color"] not in RIBBON_COLORS):
-        raise Conflict("Choose an available flower, color, wrap and ribbon.")
-    quantity = selection.get("quantity", 1)
-    if type(quantity) is not int or not 1 <= quantity <= 99:
-        raise Conflict("Choose a quantity from 1 to 99.")
-    return {**selection, "line_id": 0, "quantity": quantity}
-
-
-class ValidationError(ValueError):
-    def __init__(self, errors: dict[str, str]):
-        self.errors = errors
-        super().__init__("Check the highlighted fields.")
-
-@dataclass(frozen=True)
-class Identity:
-    id: int | str
-    name: str
-    email: str
-    role: str
-    username: str = ""
-
-class ProductView(TypedDict):
-    id: int
-    name: str
-    category: str
-    description: str
-    price: str
-    price_input: str
-    stock: int
-    status: str
-    status_key: str
-    art: str
-    image: str
-    archived: bool
-    version: int
-    default_color: str
-    arrangement_kind: str
-    contents: str
-
-class CartLine(TypedDict):
-    unit_price_cents: int
-    archived: bool
-    flower_design: str
-    arrangement_kind: str
-    contents: str
-    line_id: int
-    petal_color: str
-    wrap_style: str
-    ribbon_color: str
-    options_label: str
-    wrap_image: str
-    can_increase: bool
-    product_id: int
-    name: str
-    category: str
-    image: str
-    quantity: int
-    stock: int
-    unit_price: str
-    line_total: str
-    available: bool
-    availability: str
-
-class OrderView(TypedDict):
-    payment_method: NotRequired[str]
-    payment_label: NotRequired[str]
-    payment_status: NotRequired[str]
-    id: int
-    reference: str
-    customer: str
-    total: str
-    summary: str
-    placed: str
-
-def money(cents: int) -> str:
-    return "\u20b1" + format(Decimal(cents) / 100, ",.2f")
-
-
-def select_cart_lines(lines, line_ids):
-    """Select only existing owned lines; reject stale or forged identifiers."""
-    if (not isinstance(line_ids, list) or len(line_ids) > 50 or
-            any(type(value) is not int or value <= 0 for value in line_ids) or
-            len(set(line_ids)) != len(line_ids)):
-        raise Conflict("Select the arrangements you want to order.")
-    wanted = set(line_ids)
-    if not wanted.issubset({line["line_id"] for line in lines}):
-        raise Conflict("A selected arrangement changed or was removed. Review your cart again.")
-    return [dict(line) for line in lines if line["line_id"] in wanted]
-
-
-def selected_cart_summary(lines, line_ids, inventory):
-    """Calculate a selection from loaded data, also used for fresh checkout checks."""
-    chosen = select_cart_lines(lines, line_ids)
-    requested = Counter()
-    for line in chosen:
-        requested[line["product_id"]] += line["quantity"]
-    for line in chosen:
-        available = not line["archived"] and requested[line["product_id"]] <= line["stock"]
-        line["available"] = available
-        line["can_increase"] = not line["archived"] and requested[line["product_id"]] < line["stock"]
-        line["availability"] = ("No longer available" if line["archived"] else
-            f"{line['stock']} in stock" if available else f"Only {line['stock']} available across your selected arrangements")
-    apply_availability(chosen, inventory)
-    fields = ("line_id", "product_id", "quantity", "unit_price_cents", "name", "flower_design",
-              "arrangement_kind", "petal_color", "wrap_style", "ribbon_color")
-    quote = [[line[key] for key in fields] for line in sorted(chosen, key=lambda line: line["line_id"])]
-    return {"items": chosen, "total": money(sum(line["quantity"] * line["unit_price_cents"] for line in chosen)),
-            "count": sum(line["quantity"] for line in chosen),
-            "quote": sha256(json.dumps(quote, separators=(",", ":")).encode()).hexdigest(),
-            "available": bool(chosen) and all(line["available"] for line in chosen)}
-
-def hash_password(password: str) -> str:
-    salt = secrets.token_bytes(16)
-    iterations = 600_000
-    digest = pbkdf2_hmac("sha256", password.encode(), salt, iterations)
-    return f"{iterations}$" + salt.hex() + "$" + digest.hex()
-
-def verify_password(password: str, encoded: str) -> bool:
-    try:
-        iterations, salt, expected = encoded.split("$")
-        actual = pbkdf2_hmac("sha256", password.encode(), bytes.fromhex(salt), int(iterations))
-        return hmac.compare_digest(actual.hex(), expected)
-    except (ValueError, TypeError):
-        return False
-
-DUMMY_HASH = "600000$" + "00" * 16 + "$" + "00" * 32
-
-def stock_status(quantity: int) -> tuple[str, str]:
-    if quantity == 0: return "Out of stock", "out"
-    if quantity <= LOW_STOCK: return "Low stock", "low"
-    if quantity >= OVERSTOCK: return "Overstock", "over"
-    return "In stock", "healthy"
-
-def validate_product(payload: dict) -> dict:
-    errors: dict[str, str] = {}
-    if not isinstance(payload, dict):
-        raise ValidationError({"name": "Enter the product details."})
-    result = {}
-    for key, maximum, required in (("name", 80, True), ("category", 40, True), ("description", 500, False)):
-        value = payload.get(key, "")
-        if not isinstance(value, str) or (required and not value.strip()):
-            errors[key] = "This field is required." if required else "Use plain text."
-        elif len(value.strip()) > maximum:
-            errors[key] = f"Use {maximum} characters or fewer."
-        else:
-            result[key] = value.strip()
-    try:
-        value = payload.get("price", "")
-        if isinstance(value, bool): raise ValueError
-        amount = Decimal(str(value))
-        if not amount.is_finite() or amount <= 0 or amount > 100000 or amount * 100 != (amount * 100).to_integral_value():
-            raise ValueError
-        result["price_cents"] = int(amount * 100)
-    except (InvalidOperation, ValueError, TypeError):
-        errors["price"] = "Enter a price from 0.01 to 100,000 with at most two decimal places."
-    value = payload.get("stock", "")
-    if isinstance(value, bool) or not re.fullmatch(r"[0-9]{1,6}", str(value)) or int(value) > 100000:
-        errors["stock"] = "Enter a whole number from 0 to 100,000."
-    else:
-        result["stock"] = int(value)
-    art = payload.get("art", "rose")
-    if not isinstance(art, str) or art not in FLOWERS:
-        errors["art"] = "Choose an available flower artwork."
-    else:
-        result["art"] = art
-    if errors: raise ValidationError(errors)
-    return result
-
-def validate_username(value) -> str:
-    if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9_]{3,24}", value.strip()):
-        raise ValidationError({"username": "Use 3-24 letters, numbers or underscores."})
-    return value.strip().lower()
-
-
-def validate_registration(payload: dict) -> dict[str, str]:
-    errors: dict[str, str] = {}
-    if not isinstance(payload, dict):
-        raise ValidationError({"name": "Enter your account details."})
-    name = payload.get("name", "")
-    email = payload.get("email", "")
-    password = payload.get("password", "")
-    confirmation = payload.get("password_confirmation", "")
-    try:
-        username = validate_username(payload.get("username", ""))
-    except ValidationError as error:
-        errors.update(error.errors)
-    if not isinstance(name, str) or not 1 <= len(name.strip()) <= 80:
-        errors["name"] = "Enter your name using 1-80 characters."
-    if not isinstance(email, str) or len(email.strip()) > 254 or not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email.strip()):
-        errors["email"] = "Enter a valid email address."
-    if not isinstance(password, str) or not 8 <= len(password) <= 256 or not password.strip():
-        errors["password"] = "Use 8-256 characters."
-    if not isinstance(confirmation, str) or password != confirmation:
-        errors["password_confirmation"] = "Your passwords must match."
-    if errors:
-        raise ValidationError(errors)
-    return {"name": name.strip(), "email": email.strip().casefold(), "password": password, "username": username}
+from bloomcart.domain.errors import (Unauthorized, Forbidden, StorageUnavailable, Conflict, LoginLimited, ValidationError)
+from bloomcart.domain.models import Identity, ProductView, CartLine, OrderView
+from bloomcart.domain.commerce import (direct_item, money, selected_cart_summary,
+    product_view, validate_product, validate_registration)
+from bloomcart.backend.security import hash_password, verify_password, DUMMY_HASH
+from bloomcart.backend.persistence.seed_data import SEED_PRODUCTS
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users(
@@ -287,17 +78,6 @@ CREATE TABLE IF NOT EXISTS gifts(
 CREATE INDEX IF NOT EXISTS order_recent ON orders(created_at DESC,id DESC);
 CREATE INDEX IF NOT EXISTS order_customer_recent ON orders(user_id,created_at DESC,id DESC);
 """
-
-SEED_PRODUCTS = (
- ("Binary Rose Bouquet","Bouquets","Soft rose-pink petals, written in tiny 0s and 1s.",54900,8,"rose"),
- ("Sunlit Daisy Stem","Single stems","One daisy stem with simple foliage, finished your way.",18900,4,"daisy"),
- ("Lavender Tulip Collection","Bouquets","A gentle lavender bouquet with a flowing silk bow.",42900,24,"tulip"),
- ("Golden Hour Sunflowers","Bouquets","Warm binary blooms that bring a little sunshine.",47900,62,"sunflower"),
- ("Moonlight Lily Bouquet","Bouquets","Ivory trumpets and delicate greenery in binary art.",59900,12,"lily"),
- ("Blush Peony Gift Set","Gift sets","Five peony stems in a gift box with a keepsake card.",69900,3,"peony"),
- ("Quiet Lavender Stem","Single stems","One lavender stem with a quiet cluster of tiny florets.",22900,0,"lavender_bouquet"),
- ("Cherry Blossom Keepsake","Gift sets","Five cherry blossom stems in a gift box with a keepsake card.",45900,32,"cherry_blossom"),
-)
 
 class Store:
     def __init__(self, path: Path, feed: ChangeFeed = LIVE, clock: Callable[[], float] = time):
@@ -452,13 +232,7 @@ class Store:
             db.execute("DELETE FROM sessions WHERE token_hash=?", (sha256(token.encode()).hexdigest(),))
         self.feed.publish()
 
-    def _product(self, row: sqlite3.Row) -> ProductView:
-        label,key = stock_status(row["stock"])
-        kind = arrangement_kind(row["category"])
-        return {"id":row["id"],"name":row["name"],"category":row["category"],"description":row["description"],
-                "price":money(row["price_cents"]),"price_input":format(Decimal(row["price_cents"])/100,".2f"),
-                "stock":row["stock"],"status":label,"status_key":key,"art":row["art"],"image":product_image(row["art"],kind),
-                "archived":bool(row["archived"]),"version":row["version"],"default_color":DEFAULT_COLORS[row["art"]],"arrangement_kind":kind,"contents":ARRANGEMENTS[kind]["contents"]}
+    _product = staticmethod(product_view)
 
     def product_detail(self, token: str, product_id: int) -> ProductView:
         with self.connection() as db:

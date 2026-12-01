@@ -1,11 +1,11 @@
 """Register the complete Python Reflex application."""
 import reflex as rx
-from bloomcart.pages import home,shop,cart,admin,order_history
-from bloomcart.auth_pages import login,signup
-from bloomcart.state import AppState,STORE
-from bloomcart.gift_pages import gift_editor,public_gift_page
-from bloomcart.gift_state import GiftState
-from bloomcart.tab_session import TAB_BOOTSTRAP
+from bloomcart.frontend.pages import home,shop,cart,admin,order_history
+from bloomcart.frontend.auth_pages import login,signup
+from bloomcart.backend.state import AppState,STORE
+from bloomcart.frontend.gift_pages import gift_editor,public_gift_page
+from bloomcart.backend.gift_state import GiftState
+from bloomcart.frontend.tab_session import TAB_BOOTSTRAP
 
 STORE.initialize()
 

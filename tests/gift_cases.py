@@ -1,8 +1,8 @@
 """Payment and gift-sharing contracts shared by the two persistence backends."""
 from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
-from bloomcart.gifts import EMPTY_GIFT
-from bloomcart.store import Conflict, Forbidden, Unauthorized, ValidationError
+from bloomcart.domain.gifts import EMPTY_GIFT
+from bloomcart.domain.errors import Conflict, Forbidden, Unauthorized, ValidationError
 
 
 class GiftCases:

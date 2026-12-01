@@ -7,6 +7,8 @@ from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 import os
 import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from urllib.parse import urlencode
 import unittest
 from unittest.mock import patch
@@ -21,11 +23,10 @@ from firebase_admin import auth
 from google.api_core.exceptions import Aborted
 import httpx
 
-from bloomcart import settings
-from bloomcart.firebase_store import FirebaseStore
-from bloomcart.live import ChangeFeed
-from bloomcart.store import (Conflict, Forbidden, StorageUnavailable, Unauthorized, ValidationError,
-                             LoginLimited)
+from bloomcart.config import settings
+from bloomcart.backend.persistence.firebase_store import FirebaseStore
+from bloomcart.backend.live import ChangeFeed
+from bloomcart.domain.errors import Conflict, Forbidden, StorageUnavailable, Unauthorized, ValidationError, LoginLimited
 
 
 EMULATORS = bool(os.environ.get("FIREBASE_AUTH_EMULATOR_HOST") and os.environ.get("FIRESTORE_EMULATOR_HOST"))
@@ -95,7 +96,7 @@ class FirebaseFailureTests(unittest.TestCase):
         store = FirebaseStore()
         store._app = Mock()
         error = auth.CertificateFetchError("Certificate request timed out", cause=TimeoutError())
-        with patch("bloomcart.firebase_store.auth.verify_id_token", side_effect=error):
+        with patch("bloomcart.backend.persistence.firebase_store.auth.verify_id_token", side_effect=error):
             with self.assertRaises(StorageUnavailable):
                 store._token_account("test-firebase-id-token", "user")
 
@@ -105,7 +106,7 @@ class FirebaseFailureTests(unittest.TestCase):
         store._db = Mock()
         exhausted = ValueError("Failed to commit transaction in 5 attempts.")
         exhausted.__cause__ = Aborted("Transaction conflict")
-        with patch("bloomcart.firebase_store.firestore.transactional", return_value=Mock(side_effect=exhausted)):
+        with patch("bloomcart.backend.persistence.firebase_store.firestore.transactional", return_value=Mock(side_effect=exhausted)):
             with self.assertRaises(StorageUnavailable):
                 store._run(lambda tx: None)
 
@@ -133,6 +134,7 @@ class FirebaseIntegrationTests(ArrangementQuantityCases, SelectedCartCases, Dire
         ):
             httpx.delete(url, timeout=20).raise_for_status()
         self.store = FirebaseStore(ChangeFeed())
+        self.store.db.document("system/app/metadata/layout").set({"version": 2})
         self.assertTrue(self.store.seed_catalog())
         self.payload = {"name": "Mia Bloom", "email": "mia@example.com", "username": "mia_bloom", "password": "Flower12!",
                         "password_confirmation": "Flower12!", "role": "admin"}
@@ -414,6 +416,73 @@ class FirebaseIntegrationTests(ArrangementQuantityCases, SelectedCartCases, Dire
         self.store.archive_product(admin, 1, row["version"], False)
         self.assertEqual(ref.get().update_time, original.update_time)
 
+    def test_firestore_profile_shows_email_and_hash_but_snapshot_never_exposes_credentials(self):
+        from bloomcart.backend.security import verify_password
+        profile = self.store._ref("profiles", self.user.id).get().to_dict()
+        self.assertEqual(profile["email"], self.payload["email"])
+        self.assertEqual(profile["username"], self.payload["username"])
+        self.assertEqual(profile["role"], "user")
+        self.assertEqual(profile["password_hash_algorithm"], "pbkdf2_sha256")
+        self.assertTrue(verify_password(self.payload["password"], profile["password_hash"]))
+        self.assertNotIn(profile["password_hash"], str(self.store.snapshot(self.token, "user")))
+        self.assertNotIn("password_hash", str(self.store.snapshot(self.token, "user")))
+        index = self.store._ref("usernames", self.payload["username"]).get().to_dict()
+        self.assertEqual(index, {"uid": self.user.id})
+
+    def test_password_login_syncs_hash_only_when_credentials_change(self):
+        from bloomcart.backend.security import verify_password
+        ref = self.store._ref("profiles", self.user.id)
+        original = ref.get()
+        self.store.login(self.payload["email"], self.payload["password"])
+        self.assertEqual(ref.get().update_time, original.update_time)
+        with self.assertRaises(Unauthorized):
+            self.store.login(self.payload["email"], "wrong-password")
+        self.assertEqual(ref.get().update_time, original.update_time)
+        auth.update_user(self.user.id, password="ChangedPassword12!", app=self.store.app)
+        self.store.login(self.payload["email"], "ChangedPassword12!")
+        updated = ref.get().to_dict()
+        self.assertTrue(verify_password("ChangedPassword12!", updated["password_hash"]))
+        self.assertFalse(verify_password(self.payload["password"], updated["password_hash"]))
+
+    def test_maintenance_has_backup_preserves_active_data_and_supports_checked_restore(self):
+        from bloomcart.backend.cli.firebase_maintenance import build_plan, apply_plan, restore_backup
+        ref = self.store._ref("profiles", self.user.id)
+        profile = ref.get().to_dict()
+        legacy = {key: profile[key] for key in ("name", "email", "username", "role", "password_hash", "setup_complete")}
+        ref.set(legacy)
+        expired = self.store._ref("sessions", "expired-test-session")
+        expired.set({"uid": self.user.id, "expires_at": self.store.clock() - 10})
+        verification = self.store._ref("verification_requests", self.user.id)
+        verification.set({"last_sent_at": self.store.clock()})
+        actions = build_plan(self.store, prune_expired=True)
+        with TemporaryDirectory() as directory, patch("bloomcart.backend.cli.firebase_maintenance.settings.ROOT", Path(directory)):
+            backup = apply_plan(self.store, actions)
+            self.assertTrue(backup.is_file())
+            self.assertNotIn(self.payload["password"], backup.read_text())
+            self.assertFalse(expired.get().exists)
+            self.assertTrue(verification.get().exists)
+            self.assertEqual(self.store.whoami(self.token).id, self.user.id)
+            self.assertEqual(ref.get().to_dict()["password_hash"], legacy["password_hash"])
+            self.assertEqual(build_plan(self.store, prune_expired=True), [])
+            restore_backup(self.store, backup)
+        self.assertEqual(ref.get().to_dict(), legacy)
+        self.assertTrue(expired.get().exists)
+
+    def test_maintenance_aborts_if_a_reviewed_profile_changes(self):
+        from bloomcart.backend.cli.firebase_maintenance import build_plan, commit_plan
+        ref = self.store._ref("profiles", self.user.id)
+        profile = ref.get().to_dict()
+        profile.pop("schema_version")
+        ref.set(profile)
+        expired = self.store._ref("sessions", "expired-test-session")
+        expired.set({"uid": self.user.id, "expires_at": self.store.clock() - 10})
+        actions = build_plan(self.store, prune_expired=True)
+        ref.update({"name": "Changed in another window"})
+        with self.assertRaises(Conflict):
+            commit_plan(self.store, actions)
+        self.assertTrue(expired.get().exists)
+        self.assertEqual(ref.get().to_dict()["name"], "Changed in another window")
+
     def test_catalog_cache_expires_for_external_edits_and_history_invalidates_on_checkout(self):
         now = [0]
         self.store._reads.clock = lambda: now[0]
@@ -435,7 +504,8 @@ class FirebaseIntegrationTests(ArrangementQuantityCases, SelectedCartCases, Dire
     def test_browser_cannot_read_or_write_firestore(self):
         host = os.environ["FIRESTORE_EMULATOR_HOST"]
         base = f"http://{host}/v1/projects/{self.project}/databases/(default)/documents"
-        for collection in ("products", "carts", "sessions", "orders", "profiles", "usernames", "verification_requests", "component_stock", "gifts"):
+        for collection in ("products", "orders", "users", "gifts", "system/auth/sessions", "system/auth/usernames",
+                           "system/inventory/components", "system/checkout/requests", f"users/{self.user.id}/private"):
             response = httpx.get(f"{base}/{collection}", timeout=5)
             self.assertEqual(response.status_code, 403, response.text)
         response = httpx.patch(f"{base}/products/1", json={"fields": {"stock": {"integerValue": "1000"}}}, timeout=5)

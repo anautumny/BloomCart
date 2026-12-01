@@ -1,7 +1,7 @@
 """Direct purchase contract shared by SQLite and Firestore tests."""
 from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
-from bloomcart.store import Conflict, Forbidden, Unauthorized
+from bloomcart.domain.errors import Conflict, Forbidden, Unauthorized
 
 
 class DirectCheckoutCases:

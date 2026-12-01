@@ -1,9 +1,9 @@
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch, AsyncMock
-from bloomcart.gift_state import GiftState
-from bloomcart.gifts import EMPTY_GIFT, purchased_flower
-from bloomcart.store import Unauthorized, StorageUnavailable
+from bloomcart.backend.gift_state import GiftState
+from bloomcart.domain.gifts import EMPTY_GIFT, purchased_flower
+from bloomcart.domain.errors import Unauthorized, StorageUnavailable
 from reflex.istate.data import RouterData
 
 
@@ -24,7 +24,7 @@ class GiftPresentationTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.state.saving)
         self.assertTrue(self.state.disabling)
         with patch.object(GiftState, "get_state", new=AsyncMock(return_value=self.account)), \
-                patch("bloomcart.gift_state.app_state.STORE.disable_gift", side_effect=StorageUnavailable):
+                patch("bloomcart.backend.gift_state.app_state.STORE.disable_gift", side_effect=StorageUnavailable):
             _ = [event async for event in operation]
         self.assertFalse(self.state.saving)
         self.assertFalse(self.state.disabling)
@@ -38,8 +38,8 @@ class GiftPresentationTests(unittest.IsolatedAsyncioTestCase):
         saved = {**EMPTY_GIFT, "id": "A"*32, "sender": "Mia", "recipient": "Sam",
                  "title": "A bloom", "message": "Final typed message", "flower_name": "Rose bouquet"}
         with patch.object(GiftState, "get_state", new=AsyncMock(return_value=self.account)), \
-                patch("bloomcart.gift_state.app_state.STORE.save_gift", return_value={"gift": saved, "version": 4}) as save, \
-                patch("bloomcart.gift_state.settings.PUBLIC_APP_URL", "https://flowers.example"):
+                patch("bloomcart.backend.gift_state.app_state.STORE.save_gift", return_value={"gift": saved, "version": 4}) as save, \
+                patch("bloomcart.backend.gift_state.settings.PUBLIC_APP_URL", "https://flowers.example"):
             _ = [event async for event in self.state.save_letter({"sender": "Mia", "recipient": "Sam", "title": "A bloom", "message": "Final typed message"})]
         self.assertEqual(save.call_args.args[0:2], ("private-auth-token", 42))
         self.assertEqual(save.call_args.args[2]["message"], "Final typed message")
@@ -67,8 +67,8 @@ class GiftPresentationTests(unittest.IsolatedAsyncioTestCase):
                "petal": "butter", "wrap": "parchment", "ribbon": "sage"}
         result = {"items": list(self.state.items), "selected_key": "0", "version": 3, "gift": old, "active": True}
         with patch.object(GiftState, "get_state", new=AsyncMock(return_value=self.account)), \
-                patch("bloomcart.gift_state.app_state.STORE.gift_editor", return_value=result), \
-                patch("bloomcart.gift_state.settings.PUBLIC_APP_URL", "https://flowers.example"):
+                patch("bloomcart.backend.gift_state.app_state.STORE.gift_editor", return_value=result), \
+                patch("bloomcart.backend.gift_state.settings.PUBLIC_APP_URL", "https://flowers.example"):
             _ = [event async for event in self.state.load_editor()]
         self.assertEqual((self.state.draft["petal"], self.state.draft["wrap"], self.state.draft["ribbon"]), ("rose", "silk_bow", "blue"))
         self.assertEqual(self.state.message, "Keep my note")
@@ -79,7 +79,7 @@ class GiftPresentationTests(unittest.IsolatedAsyncioTestCase):
     async def test_expired_owner_session_clears_editor_before_redirect(self):
         self.state.share_url = "https://flowers.example/g/"+"A"*32
         with patch.object(GiftState, "get_state", new=AsyncMock(return_value=self.account)), \
-                patch("bloomcart.gift_state.app_state.STORE.save_gift", side_effect=Unauthorized):
+                patch("bloomcart.backend.gift_state.app_state.STORE.save_gift", side_effect=Unauthorized):
             events = [event async for event in self.state.save_letter({"sender": "Mia", "recipient": "Sam", "title": "A bloom", "message": "Hello"})]
         self.assertEqual(self.state.items, [])
         self.assertEqual(self.state.share_url, "")

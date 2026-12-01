@@ -2,6 +2,84 @@
 
 Verified on Windows with Python 3.13.18, Reflex 0.11.0 and Uvicorn 0.54.0.
 
+## Firestore collection consolidation - 1 December 2026
+
+- Applied the reviewed migration to the live Firebase project for exclusive
+  local use, after the user explicitly retired the old hosted release. The
+  database now has exactly five top-level collections: `users`, `products`,
+  `orders`, `gifts`, and `system`. The old Render source is incompatible and
+  must stay out of use until updated.
+- Moved three complete profiles and their existing hashes into `users`, one
+  cart under its owner, and username indexes, active sessions, configuration and
+  checkout retry records under `system`. Removed the retired verification
+  collection. Eight products, five orders and one gift remained unchanged.
+- A private local backup was written before the atomic transaction. Every
+  affected path matched its reviewed result afterward; all original profile
+  hashes matched exactly. A fresh dry run reported zero remaining writes.
+- The app supports legacy databases until migration and resolves the layout
+  once per process. Both layouts keep direct username lookup, ownership checks,
+  cached display reads and transactional checkout. Architecture boundaries remain
+  enforced.
+- Main suite: 154 Python passes, 52 emulator-only skips (206 discovered), plus
+  8 JavaScript passes before the additional retirement-option test. Separate
+  Firebase tests passed all 55 cases; the focused migration suite then passed
+  all 6 cases including the explicit retirement option. Production export passed.
+  Migration tests cover preserved credentials, cart data, stocks, receipts and
+  gift links, idempotence, refusal of unreviewed cutovers, conflicting target
+  records, new/changed source records, and unknown cart owners.
+- Exported the exact staged source without local configuration or credentials:
+  the app imported with SQLite defaults and all 25 store tests passed. The
+  existing live administrator also signed in by username on the new layout and
+  retained the admin role; the temporary check session was revoked.
+
+## Frontend/backend source organization - 1 December 2026
+
+- Separated Python UI into `bloomcart/frontend/`, server State and infrastructure
+  into `bloomcart/backend/`, public contracts and pure rules into
+  `bloomcart/domain/`, and environment/deployment settings into `bloomcart/config/`.
+  Database adapters and operator commands have their own backend subpackages.
+- Updated application imports, test patch targets, Node source paths, operator
+  commands, asset generation and Render's ASGI import. Nested settings resolve
+  the same repository root. Root Reflex assets/config and deployment discovery
+  files retain their supported locations.
+- Firebase no longer imports the SQLite adapter for public types, validation or
+  product projection. Added architecture checks against direct frontend database
+  access and domain/UI/infrastructure dependency cycles.
+- Main discovery: 198 tests, with 151 passing and 47 emulator-only skips. All 8
+  JavaScript tests passed. Separate demo Firebase emulators passed all 50 tests.
+  Dependency/import checks, production frontend export and combined production
+  ASGI smoke checks passed. The latter used a temporary SQLite database and
+  verified routes, guest shop redirection and shared admin login.
+- Source archive includes the new packages and locked frontend dependencies;
+  checked that local credentials, databases, caches and generated builds are
+  excluded. Local credentials moved under ignored `.secrets/`, with the local
+  environment path updated. No live database migration, Git push or deployment
+  was performed for this reorganization. Docker/Render execution remains outside
+  these local checks.
+
+## Firestore account schema and safe cleanup - 1 December 2026
+
+- Standardized the three live profile documents with UID, name, email, username,
+  trusted-role snapshot, schema version, timestamps, existing password hash and
+  an explicit `pbkdf2_sha256` algorithm label. All three original hashes were
+  preserved exactly; Firebase Authentication accounts/passwords were not changed.
+- Kept `usernames` as a minimal UID-only uniqueness index. Removed seven expired
+  session documents after a private Git-ignored backup; three active sessions
+  remained. Orders, stock, carts, gifts and retry records were not modified.
+- The live Render frontend still used the older verification flow during this
+  audit, so its verification record was retained. Source changes were kept local
+  because the user requested no further pushes.
+- Local signup now writes a complete private account profile in its username
+  transaction. Successful password login maintains the classroom hash mirror
+  without redundant profile writes. Firebase remains the credential authority;
+  the mirror is distinct from its native internal scrypt password hash.
+- The normal suite passed 194 tests with 47 emulator-only skips and 8 JavaScript
+  controller tests. All 50 separate Firebase tests passed, including private-hash
+  exposure prevention, no-op login writes, password-change synchronization,
+  backed-up cleanup/restore, and rejection of concurrent maintenance conflicts.
+  The local production frontend build passed. A second live dry run had zero
+  remaining actions for the selected cleanup scope.
+
 ## Classroom authentication and modal quantity - 1 December 2026
 
 - Replaced the persistent cookie bridge with private authentication bound to the

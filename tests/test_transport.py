@@ -9,10 +9,10 @@ from unittest.mock import patch
 from uuid import uuid4
 
 from starlette.testclient import TestClient
-from bloomcart.live import LIVE, ChangeFeed
-from bloomcart.store import Store
-import bloomcart.state as state_module
-from bloomcart.state import AppState
+from bloomcart.backend.live import LIVE, ChangeFeed
+from bloomcart.backend.persistence.sqlite_store import Store
+import bloomcart.backend.state as state_module
+from bloomcart.backend.state import AppState
 
 class FeedTests(unittest.IsolatedAsyncioTestCase):
     async def test_cart_changes_only_wake_the_owner_and_global_notifications_still_work(self):
@@ -358,7 +358,7 @@ class ReflexTransportTests(unittest.TestCase):
                         user.until(lambda values:values.get("receipt_open") and values.get("opening_order_id")==0)
                         self.assertEqual(user.values["receipt"]["total"], "\u20b1549.00")
                         self.assertEqual(user.values["receipt"]["payment_method"], "gcash")
-                        from bloomcart.gift_state import GiftState
+                        from bloomcart.backend.gift_state import GiftState
                         gift_name=GiftState.get_full_name()
                         user.route=f"/make-gift/{purchased_id}"
                         user.send(gift_name+".load_editor")

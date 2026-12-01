@@ -2,8 +2,8 @@
 import reflex as rx
 from reflex.style import set_color_mode
 
-from bloomcart.components import brand
-from bloomcart.state import AppState as S
+from bloomcart.frontend.components import brand
+from bloomcart.backend.state import AppState as S
 
 
 def _password_input(input_id: str, name: str, disabled, *, new_password: bool = False) -> rx.Component:

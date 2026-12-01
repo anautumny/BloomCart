@@ -1,8 +1,8 @@
 """Firebase Auth identities and transactional Firestore persistence for Reflex.
 
 Only the Python server holds Firebase credentials. Opaque application sessions
-use HttpOnly cookies; browser-provided roles, prices, totals and user IDs are
-never used as authorization.
+stay in private tab State; browser-provided roles, prices, totals and user IDs
+are never used as authorization.
 """
 from __future__ import annotations
 
@@ -29,21 +29,22 @@ from google.auth.credentials import AnonymousCredentials
 from google.cloud.firestore_v1.base_query import FieldFilter
 import httpx
 
-from bloomcart import settings
-from bloomcart.art_catalog import (
+from bloomcart.config import settings
+from bloomcart.domain.art_catalog import (
     ARRANGEMENTS, COLORS, DEFAULT_COLORS, RIBBON_COLORS, WRAPS,
     arrangement_kind, arrangement_label, bouquet_image, wrap_image,
 )
-from bloomcart.live import LIVE
-from bloomcart.read_cache import ReadCache
-from bloomcart.inventory import apply_availability, demand, validate_quantities
-from bloomcart.gifts import PAYMENTS, payment_label, purchased_flower, validate_gift, public_gift
-from bloomcart.store import (
-    select_cart_lines, selected_cart_summary,
-    Conflict, Forbidden, Identity, LoginLimited, StorageUnavailable, Store,
-    Unauthorized, ValidationError, money, validate_product, validate_registration,
-    SEED_PRODUCTS, validate_username, direct_item,
-)
+from bloomcart.backend.live import LIVE
+from bloomcart.backend.read_cache import ReadCache
+from bloomcart.domain.commerce import product_view
+from bloomcart.domain.inventory import apply_availability, demand, validate_quantities
+from bloomcart.domain.gifts import PAYMENTS, payment_label, purchased_flower, validate_gift, public_gift
+from bloomcart.domain.commerce import select_cart_lines, selected_cart_summary, money, validate_product, validate_registration, validate_username, direct_item
+from bloomcart.domain.errors import Conflict, Forbidden, LoginLimited, StorageUnavailable, Unauthorized, ValidationError
+from bloomcart.domain.models import Identity
+from bloomcart.backend.persistence.seed_data import SEED_PRODUCTS
+from bloomcart.backend.account_profiles import profile_document
+from bloomcart.backend.persistence.firestore_schema import LAYOUT_MARKER, collection_path, document_path
 
 # Allow tiny differences between Google's clock and the backend's clock.
 TOKEN_CLOCK_SKEW_SECONDS = 5
@@ -65,7 +66,9 @@ class FirebaseStore:
     def __init__(self, feed=LIVE, clock=time):
         self.feed, self.clock = feed, clock
         self._app = self._db = None
+        self._data_layout = None
         self._lock = Lock()
+        self._layout_lock = Lock()
         self._reads = ReadCache(ttl=settings.FIREBASE_READ_CACHE_SECONDS)
         self.refresh_interval = settings.FIREBASE_REFRESH_SECONDS
 
@@ -104,8 +107,22 @@ class FirebaseStore:
                 self._db = firestore.client(app=self.app, database_id=settings.FIRESTORE_DATABASE)
         return self._db
 
+    @property
+    def data_layout(self):
+        # Resolve once per process/store. A migration requires restarting all
+        # app instances; normal reads do not pay for repeated layout checks.
+        if self._data_layout is None:
+            with self._layout_lock:
+                if self._data_layout is None:
+                    marker = self._read(self.db.document(LAYOUT_MARKER)) or {}
+                    self._data_layout = "organized" if marker.get("version") == 2 else "legacy"
+        return self._data_layout
+
+    def _collection(self, name):
+        return self.db.collection(collection_path(name, self.data_layout))
+
     def _ref(self, collection, document):
-        return self.db.collection(collection).document(str(document))
+        return self.db.document(document_path(collection, document, self.data_layout))
 
     def _read(self, ref, transaction=None):
         return ref.get(transaction=transaction, timeout=5).to_dict()
@@ -157,7 +174,7 @@ class FirebaseStore:
     def _load_components(self, tx=None, keys=None, config=None):
         config = config if config is not None else self._component_config(tx)
         if keys is None:
-            rows = {doc.id: doc.to_dict() for doc in self.db.collection("component_stock").stream(timeout=5)}
+            rows = {doc.id: doc.to_dict() for doc in self._collection("component_stock").stream(timeout=5)}
         elif config["enabled"]:
             rows = {key: self._read(self._ref("component_stock", key), tx) or {} for key in sorted(keys)}
         else:
@@ -274,19 +291,24 @@ class FirebaseStore:
             raise Unauthorized
         return claims, user
 
-    def _session(self, id_token, role=None):
+    def _session(self, id_token, role=None, password=None):
         claims, user = self._token_account(id_token, role)
         actual_role = "admin" if claims.get("admin") is True else "user"
         profile = self._read(self._ref("profiles", claims["uid"])) or {}
         if profile.get("setup_complete") is False:
             raise Unauthorized
+        identity = Identity(user.uid, user.display_name or user.email, user.email, actual_role, profile.get("username", ""))
+        created = user.user_metadata.creation_timestamp
+        updated = profile_document(identity, profile, self.clock(), password=password,
+            created_at=created / 1000 if created else None)
+        if updated != profile:
+            self._ref("profiles", user.uid).set(updated, timeout=5)
         token = secrets.token_urlsafe(48)
         now = self.clock()
         self._ref("sessions", sha256(token.encode()).hexdigest()).create({
             "uid": claims["uid"], "issued_at": now, "expires_at": now + settings.SESSION_SECONDS,
             "expire_at": datetime.fromtimestamp(now + settings.SESSION_SECONDS, timezone.utc),
         }, timeout=5)
-        identity = Identity(user.uid, user.display_name or user.email, user.email, actual_role, profile.get("username", ""))
         return token, identity
 
 
@@ -315,7 +337,7 @@ class FirebaseStore:
                 raise Unauthorized from None
         data = self._auth_request("signInWithPassword", {
             "email": email, "password": password, "returnSecureToken": True})
-        return self._session(data["idToken"], role)
+        return self._session(data["idToken"], role, password=password)
 
     @available
     def register(self, payload):
@@ -325,8 +347,10 @@ class FirebaseStore:
                 "email": values["email"], "password": values["password"], "returnSecureToken": True})
         except Unauthorized:
             raise ValidationError({"email": "Check your account details and try again."}) from None
+        identity = Identity(data["localId"], values["name"], values["email"], "user", values["username"])
+        initial = profile_document(identity, {}, self.clock(), password=values["password"])
         try:
-            self._claim_username(data["localId"], values["username"], complete=True)
+            self._claim_username(data["localId"], values["username"], complete=True, initial=initial)
         except ValidationError:
             # Only remove the brand-new Auth account created by this request.
             # Never remove an existing account when a username is already taken.
@@ -336,7 +360,7 @@ class FirebaseStore:
         auth.update_user(data["localId"], display_name=values["name"], app=self.app)
         return self._session(data["idToken"], "user")
 
-    def _claim_username(self, uid, username, complete):
+    def _claim_username(self, uid, username, complete, initial=None):
         username = validate_username(username)
         def commit(tx):
             ref = self._ref("usernames", username)
@@ -353,7 +377,7 @@ class FirebaseStore:
                 tx.delete(self._ref("usernames", old))
             if not owner:
                 tx.set(ref, {"uid": uid})
-            updated = {**profile, "username": username,
+            updated = {**profile, **(initial or {}), "username": username,
                        "setup_complete": bool(complete or profile.get("setup_complete"))}
             if updated != profile:
                 tx.set(profile_ref, updated)
@@ -367,7 +391,7 @@ class FirebaseStore:
             self.feed.publish("session:" + sha256(token.encode()).hexdigest())
 
     # The shared presenter accepts mappings as well as SQLite Rows.
-    _product = Store._product
+    _product = staticmethod(product_view)
 
     @available
     def product_detail(self, token, product_id):

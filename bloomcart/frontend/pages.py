@@ -1,16 +1,16 @@
 """Screens built entirely from Python Reflex components."""
 import reflex as rx
 from reflex.style import set_color_mode
-from bloomcart.components import (brand,header,feedback,guard,product_card,pagination,search_form,
+from bloomcart.frontend.components import (brand,header,feedback,guard,product_card,pagination,search_form,
     inventory_row,inventory_mobile,order_row,product_dialog,cart_line,receipt_dialog)
-from bloomcart.state import AppState as S
-from bloomcart.shopping import arrangement_dialog, catalog_categories, catalog_sort
-from bloomcart.store import OrderView
-from bloomcart.admin_inventory import component_inventory, admin_header, admin_sidebar
-from bloomcart.confirmations import confirm_action
+from bloomcart.backend.state import AppState as S
+from bloomcart.frontend.shopping import arrangement_dialog, catalog_categories, catalog_sort
+from bloomcart.domain.models import OrderView
+from bloomcart.frontend.admin_inventory import component_inventory, admin_header, admin_sidebar
+from bloomcart.frontend.confirmations import confirm_action
 
 def home() -> rx.Component:
-    from bloomcart.components import public_header
+    from bloomcart.frontend.components import public_header
     return rx.box(
         public_header(),
         rx.box(

@@ -1,9 +1,9 @@
 """Shopping preview and arrangement controls; all selections are validated in Store."""
 import reflex as rx
-from bloomcart.art_catalog import COLORS, RIBBON_COLORS, WRAPS, wrap_thumbnail_image
-from bloomcart.state import AppState as S
-from bloomcart.confirmations import confirm_action
-from bloomcart.purchase_ui import PurchaseFlow
+from bloomcart.domain.art_catalog import COLORS, RIBBON_COLORS, WRAPS, wrap_thumbnail_image
+from bloomcart.backend.state import AppState as S
+from bloomcart.frontend.confirmations import confirm_action
+from bloomcart.frontend.purchase_ui import PurchaseFlow
 
 
 def bouquet_preview(image, overlay, alt, class_name: str = "") -> rx.Component:
@@ -212,7 +212,7 @@ def _direct_purchase_content() -> rx.Component:
 
 
 def arrangement_dialog() -> rx.Component:
-    from bloomcart.components import receipt_content
+    from bloomcart.frontend.components import receipt_content
     return PurchaseFlow.create(
         rx.box(_customization_content(),class_name="purchase-step"),
         rx.box(_direct_purchase_content(),class_name="purchase-step"),

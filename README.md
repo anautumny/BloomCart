@@ -15,7 +15,17 @@ Login is private to the current tab connection. New tabs and refreshed connectio
 
 Copy [.env.example](.env.example) to `.env`, configure Firebase and local server credentials, then follow [the Firebase setup guide](docs/FIREBASE.md). Existing accounts, products, and orders are preserved. SQLite remains available as a separate local demo.
 
-This is an independent project. It has its own environment, database, assets, and ports. It does not import or connect to Flobit.
+Firestore keeps email, username and the classroom password-hash mirror together
+in the private account profile. A small separate username index enforces uniqueness.
+See [Firestore account architecture](docs/FIRESTORE_SCHEMA.md) for the schema,
+hash format and safe cleanup commands. Hashes are never exposed in the website.
+
+The organized database uses five main collections: `users`, `products`, `orders`,
+`gifts`, and `system`. Existing databases require the reviewed
+[collection migration](docs/FIRESTORE_MIGRATION.md); old paths remain supported
+until migration so deploying the updated source does not interrupt the old data.
+
+This project has its own environment, database, assets, and ports.
 
 ## Run on Windows
 
@@ -23,17 +33,25 @@ For public hosting, follow [Render deployment](docs/RENDER.md). One Render servi
 hosts the frontend and Python backend together. Firebase remains the database
 and authentication provider.
 
-Install Node.js 22.22 or newer, then open PowerShell:
+Install Node.js 22.22 or newer. For a fresh copy, open PowerShell:
 
 ```powershell
-cd C:\Users\Matt\Documents\NewProject
+git clone https://github.com/anautumny/BloomCart.git
+cd BloomCart
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev.ps1 setup
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev.ps1 run
 ```
 
+If you already have the project, open PowerShell in its root folder and run the
+two `scripts/dev.ps1` commands. With no `.env`, the app uses the local SQLite
+demo and creates its own database. To use Firebase, copy `.env.example` to `.env`,
+fill in your project settings, and place your private service-account file at
+`.secrets/firebase-service-account.json`. These local files are intentionally
+excluded from Git; follow [the Firebase setup guide](docs/FIREBASE.md).
+
 Open **http://localhost:3001**. Keep the terminal running; press Ctrl+C to stop it.
 
-Setup downloads uv from its official GitHub release, installs project-local Python 3.13 and the locked dependencies, generates the binary SVGs, and initializes Reflex. Internet is needed for the first setup. Node/npm are Reflex's generated frontend tooling; application layouts, state, event handlers, authentication, and business rules are written in Python. There is no hand-written JavaScript or separate frontend framework.
+Setup downloads uv from its official GitHub release, installs project-local Python 3.13 and the locked dependencies, generates the binary SVGs, and initializes Reflex. Internet is needed for the first setup. Node/npm are Reflex's generated frontend tooling; application layouts, state, event handlers, authentication, and business rules are written in Python. Small browser controllers support per-tab startup and purchase dialogs; Reflex generates the frontend framework code.
 
 The launcher uses Reflex's supported Uvicorn server because Granian did not serve requests on the tested Windows machine. Frontend port: **3001**. Backend: **127.0.0.1:8001**. See [Reflex's environment settings](https://reflex.dev/docs/api-reference/environment-variables/) for the supported server switch.
 
@@ -43,7 +61,7 @@ If using another operating system or an existing Python 3.11-3.13 environment:
 python -m venv .venv
 # Activate .venv using the command for your shell.
 python -m pip install -r requirements.txt
-python -m bloomcart.art
+python -m bloomcart.frontend.art
 reflex init --template blank --no-agents
 reflex run
 ```
@@ -52,7 +70,7 @@ Do not copy another project's .venv or .web into this folder.
 
 ## Demo accounts
 
-The public homepage opens first. Use Log in at the top right for customers; scroll to the footer and use Admin login for management.
+The public homepage opens first. Use Log in at the top right for either role; the account role opens the appropriate workspace.
 
 | Workspace | Email | Password |
 | --- | --- | --- |
@@ -92,7 +110,7 @@ checkouts and stale admin edits cannot overwrite the remaining stock.
 
 | Requirement | Implemented behavior |
 | --- | --- |
-| Dual login and role protection | Separate customer and admin login pages; database-owned roles checked on every protected read and write; wrong-role routes redirect to the correct workspace |
+| Dual login and role protection | One shared login page; database-owned roles checked on every protected read and write; wrong-role routes redirect to the correct workspace |
 | Session/logout | Private tab-connection authentication and hashed database sessions; new tabs require login; confirmed logout revokes the current session |
 | Create/read/update | Admin product form, searchable paginated inventory, editable name/category/description/price/stock/artwork |
 | Delete/archive | Confirmed archival removes products from the storefront; Archived view supports restoration; order history stays intact |
@@ -165,7 +183,7 @@ the letters but does not make a localhost Reflex server publicly reachable.
 
 ## Shopping catalog
 
-The shop opens directly to its product grid. A compact header contains icon-only search, category chips and sorting by featured order, price or name. Categories come from active inventory, and search/category/sort are applied together on the server before pagination. Clear resets the catalog controls.
+The shop opens directly to its product grid. A compact header contains live search, category chips and sorting by featured order, price or name. Categories come from active inventory, and search/category/sort are applied together on the server before pagination. Clear resets the catalog controls.
 
 Flower cards use larger artwork, quiet color hints, readable prices and stock indicators, and a Customize action. The grid adapts from one column on phones to two, three or four on wider screens. This catalog update requires no database schema change.
 
@@ -217,43 +235,28 @@ Live updates target **one backend process** on the local machine. Successful com
 
 ## Module boundaries
 
+Application source is organized into separate frontend, backend, domain and
+configuration packages:
+
 ```text
 bloomcart/
-  bloomcart.py      App and route registration
-  pages.py          Public homepage, storefront, admin, and cart layouts
-  auth_pages.py     Shared customer login/signup and admin login layouts
-  shopping.py       Layered bouquet preview and arrangement-studio controls
-  components.py     Shared UI controls, tables, dialogs, cards
-  state.py          Typed Reflex presentation state and event handlers
-  store.py          Authentication, authorization, validation, SQL transactions
-  backend.py        Select SQLite or Firebase without automatic fallback
-  firebase_store.py Firebase Auth identity checks and Firestore transactions
-  firebase_setup.py Operator connection check, sample catalog and admin claims
-  live.py           Commit notification subscriptions
-  settings.py       Local paths, thresholds, page/session settings
-  art.py            Python binary-flower SVG generator
-  art_catalog.py    Available flower shapes and colors
-assets/
-  styles.css        Shared responsive theme
-  flowers/          258 category-specific default/color/wrapping SVGs
-scripts/
-  dev.ps1           Setup, run, check, test, build
-  package.py        Source-only submission archive
-tests/
-  test_store.py     Real temporary-SQLite business/security/concurrency tests
-  test_arrangements.py Options, shared stock, ownership, legacy migration, SVGs
-  test_product_formats.py Category contents, stem alignment, format history/upgrades
-  test_state.py     Loading, auth-page entries, failed requests, session expiry
-  test_registration.py User-only signup, validation, uniqueness, persistence
-  test_transport.py Two-client Reflex WebSocket sync and permission tests
-  test_firebase.py  Emulator Auth, rules, ownership and concurrent checkout checks
-docs/
-  DEMO.md           Side-by-side presentation walkthrough
-  VERIFICATION.md   Checks run and remaining limits
-  FIREBASE.md       Firebase setup, operator commands, rules and emulator tests
+  bloomcart.py       Reflex entry point and routes
+  frontend/          Screens, controls, browser interactions and SVG generator
+  backend/           Server State, authentication, caches and notifications
+    persistence/     Firebase and SQLite adapters
+    cli/             Firebase operator and maintenance commands
+  domain/            Shared types, validation, stock and gift rules
+  config/            Environment and deployment settings
+assets/              Reflex public CSS and SVG artwork
+scripts/             Development, deployment and source packaging
+tests/              Automated checks
+docs/               Setup and architecture guides
 ```
 
-Protected persistence rules live in the selected store implementation: store.py for SQLite or firebase_store.py for Firebase. Shared validation and view types remain in store.py. State coordinates requests and user feedback; components do not mutate the database. Public binary-art geometry was adapted from the earlier design and is now fully local to this app.
+See [the architecture guide](docs/ARCHITECTURE.md) for file responsibilities,
+dependency boundaries and updated direct module commands. Run the usual
+`scripts/dev.ps1` commands from the repository root. Reflex keeps `assets/` and
+`rxconfig.py` at the root; generated `.web/` output is not source code.
 
 ## Configuration
 

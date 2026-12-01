@@ -5,7 +5,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 // Exercise the actual browser reducer without a browser or a network connection.
-const source = fs.readFileSync(path.join(__dirname, '../bloomcart/purchase_ui.py'), 'utf8');
+const source = fs.readFileSync(path.join(__dirname, '../bloomcart/frontend/purchase_ui.py'), 'utf8');
 const code = source.slice(source.indexOf('const bloomPurchaseInitial ='), source.indexOf('function BloomPurchaseFlow'));
 const context = vm.createContext({});
 vm.runInContext(code + '\nglobalThis.initial = bloomPurchaseInitial; globalThis.reduce = bloomPurchaseReducer;', context);

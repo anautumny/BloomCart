@@ -26,7 +26,7 @@ try {
             Expand-Archive -LiteralPath $archive -DestinationPath $toolDirectory -Force
         }
         Invoke-Uv sync --python 3.13
-        Invoke-Uv run --frozen python -m bloomcart.art
+        Invoke-Uv run --frozen python -m bloomcart.frontend.art
         Invoke-Uv run --frozen reflex init --template blank --no-agents
     } elseif(-not(Test-Path -LiteralPath $uvExe)){throw 'Run scripts/dev.ps1 setup first.'
     } elseif($Command -eq 'run'){Invoke-Uv run --frozen reflex run

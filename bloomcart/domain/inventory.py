@@ -1,7 +1,7 @@
 """Shared component definitions and stock arithmetic; persistence lives in Store."""
 from collections import Counter
 from typing import TypedDict
-from bloomcart.art_catalog import FLOWERS, COLORS, WRAPS, RIBBON_COLORS, ARRANGEMENTS, arrangement_kind
+from bloomcart.domain.art_catalog import FLOWERS, COLORS, WRAPS, RIBBON_COLORS, ARRANGEMENTS, arrangement_kind
 
 
 COMPONENTS = {

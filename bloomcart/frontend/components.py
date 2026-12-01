@@ -1,10 +1,10 @@
 """Reusable Python Reflex controls, inventory rows, and confirmations."""
 import reflex as rx
-from bloomcart.art_catalog import FLOWERS
-from bloomcart.state import AppState as S
-from bloomcart.shopping import bouquet_preview
-from bloomcart.store import ProductView, CartLine, OrderView
-from bloomcart.confirmations import confirm_action, confirmation_content, logout_button
+from bloomcart.domain.art_catalog import FLOWERS
+from bloomcart.backend.state import AppState as S
+from bloomcart.frontend.shopping import bouquet_preview
+from bloomcart.domain.models import ProductView, CartLine, OrderView
+from bloomcart.frontend.confirmations import confirm_action, confirmation_content, logout_button
 
 def brand() -> rx.Component:
     return rx.link(rx.hstack(rx.image(src="/favicon.svg",width="28px",height="28px",alt=""),

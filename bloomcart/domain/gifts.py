@@ -1,6 +1,6 @@
 """Validated simulated-payment choices and digital flower-letter snapshots."""
 from typing import TypedDict
-from bloomcart.art_catalog import (FLOWERS, COLORS, WRAPS, RIBBON_COLORS, DEFAULT_COLORS,
+from bloomcart.domain.art_catalog import (FLOWERS, COLORS, WRAPS, RIBBON_COLORS, DEFAULT_COLORS,
     ARRANGEMENTS, bouquet_image, wrap_image, arrangement_label)
 
 PAYMENTS = {"gcash": "GCash (demo)", "maya": "Maya (demo)", "card": "Bank card (demo)", "demo": "Demo checkout"}

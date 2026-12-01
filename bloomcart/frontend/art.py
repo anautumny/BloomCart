@@ -3,7 +3,7 @@
 from functools import lru_cache
 from math import cos, pi, sin
 
-from bloomcart.art_catalog import COLORS, FLOWERS, WRAPS, RIBBON_COLORS, DEFAULT_COLORS, ARRANGEMENTS, bouquet_image, wrap_image, product_image, wrap_thumbnail_image
+from bloomcart.domain.art_catalog import COLORS, FLOWERS, WRAPS, RIBBON_COLORS, DEFAULT_COLORS, ARRANGEMENTS, bouquet_image, wrap_image, product_image, wrap_thumbnail_image
 
 
 def _shade(color: str, amount: float) -> str:
@@ -367,7 +367,7 @@ def binary_flower_svg(flower: str, color: str, wrap: str = "silk_bow", ribbon: s
 
 def export_assets():
     from pathlib import Path
-    root = Path(__file__).resolve().parent.parent / "assets"
+    root = Path(__file__).resolve().parents[2] / "assets"
     count = 0
     for kind in ARRANGEMENTS:
         for flower in FLOWERS:

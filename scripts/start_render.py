@@ -5,7 +5,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from bloomcart.deployment import render_environment
+from bloomcart.config.deployment import render_environment
 
 
 if __name__ == "__main__":
@@ -20,5 +20,5 @@ if __name__ == "__main__":
     os.environ.update(env)
     os.chdir(ROOT)
     import uvicorn
-    uvicorn.run("bloomcart.asgi:create_app", factory=True, host="0.0.0.0", port=int(env["PORT"]),
+    uvicorn.run("bloomcart.backend.asgi:create_app", factory=True, host="0.0.0.0", port=int(env["PORT"]),
                 workers=1, proxy_headers=True, forwarded_allow_ips="*")

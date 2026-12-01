@@ -5,10 +5,12 @@ from tempfile import TemporaryDirectory
 import unittest
 from uuid import uuid4
 
-from bloomcart.live import ChangeFeed
-from bloomcart.store import (Store,Unauthorized,Forbidden,Conflict,ValidationError,StorageUnavailable,
-    LoginLimited,hash_password,stock_status,validate_product)
-from bloomcart.settings import SESSION_SECONDS
+from bloomcart.backend.live import ChangeFeed
+from bloomcart.backend.persistence.sqlite_store import Store
+from bloomcart.domain.errors import Unauthorized, Forbidden, Conflict, ValidationError, StorageUnavailable, LoginLimited
+from bloomcart.backend.security import hash_password
+from bloomcart.domain.commerce import stock_status, validate_product
+from bloomcart.config.settings import SESSION_SECONDS
 
 class StoreTests(unittest.TestCase):
     def setUp(self):

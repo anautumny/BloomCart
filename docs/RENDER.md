@@ -10,8 +10,8 @@ both parts on Render's `PORT`. Source: [Reflex self-hosting](https://reflex.dev/
 
 ## Create the service
 
-1. Open [Deploy to Render](https://render.com/deploy?repo=https://github.com/anautumny/bloomCraft).
-2. Sign in and authorize access to `anautumny/bloomCraft` if asked.
+1. Open [Deploy to Render](https://render.com/deploy?repo=https://github.com/anautumny/BloomCart).
+2. Sign in and authorize access to `anautumny/BloomCart` if asked.
 3. Apply the Blueprint from `render.yaml`, branch `main`. It selects Docker, the
    Free plan and `/ping` as the health check. Alternatively, create a Web Service
    from that repository, select **Docker**, use `./Dockerfile`, and select Free.

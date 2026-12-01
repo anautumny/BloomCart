@@ -1,9 +1,9 @@
 """Admin controls for flower stems, wrappers and ribbon inventory."""
 import reflex as rx
-from bloomcart.art_catalog import FLOWERS
-from bloomcart.inventory import ComponentField
-from bloomcart.state import AppState as S
-from bloomcart.confirmations import confirm_action, logout_button
+from bloomcart.domain.art_catalog import FLOWERS
+from bloomcart.domain.inventory import ComponentField
+from bloomcart.backend.state import AppState as S
+from bloomcart.frontend.confirmations import confirm_action, logout_button
 
 
 def _stock_field(field: rx.Var[ComponentField]) -> rx.Component:

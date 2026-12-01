@@ -1,7 +1,7 @@
 """Atomic modal quantity changes, shared by SQLite and Firebase emulator suites."""
 from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
-from bloomcart.store import Conflict
+from bloomcart.domain.errors import Conflict
 
 
 class ArrangementQuantityCases:

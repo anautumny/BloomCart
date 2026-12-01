@@ -1,7 +1,8 @@
 """Selected-item checkout contract shared by SQLite and Firestore emulators."""
 from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
-from bloomcart.store import Conflict, selected_cart_summary
+from bloomcart.domain.errors import Conflict
+from bloomcart.domain.commerce import selected_cart_summary
 
 
 class SelectedCartCases:

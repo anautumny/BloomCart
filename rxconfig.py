@@ -1,7 +1,7 @@
 """BloomCart runs beside other projects without sharing ports or data."""
 import os
 import reflex as rx
-from bloomcart.settings import PUBLIC_APP_URL
+from bloomcart.config.settings import PUBLIC_APP_URL
 
 # Use Reflex's supported Python ASGI server on Windows.
 os.environ.setdefault('REFLEX_USE_GRANIAN', 'false')
