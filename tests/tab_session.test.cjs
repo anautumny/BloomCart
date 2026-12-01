@@ -6,9 +6,10 @@ const vm = require('node:vm');
 const source = readFileSync(join(__dirname, '../bloomcart/frontend/tab_session.py'), 'utf8');
 const code = source.match(/TAB_BOOTSTRAP = r"""([\s\S]*?)"""/)[1];
 
-function tab(initial) {
+function tab(initial, navigationType = 'navigate') {
   const storage = new Map(Object.entries(initial));
-  const context = vm.createContext({window: {sessionStorage: {removeItem(key) {storage.delete(key);}}}});
+  const context = vm.createContext({window: {performance: {getEntriesByType() {return [{type:navigationType}];}},
+    sessionStorage: {removeItem(key) {storage.delete(key);}}}});
   return {storage, run: () => vm.runInContext(code, context)};
 }
 
@@ -35,4 +36,19 @@ test('initializing a cloned tab does not clear the original tab', () => {
   clone.run();
   assert.equal(clone.storage.has('token'), false);
   assert.equal(original.storage.get('token'),'original-routing-id');
+});
+
+test('refresh preserves the current tab routing ID and other preferences', () => {
+  const page = tab({token:'current-tab-routing-id',preference:'kept'}, 'reload');
+  page.run();
+  assert.equal(page.storage.get('token'), 'current-tab-routing-id');
+  assert.equal(page.storage.get('preference'), 'kept');
+});
+
+test('a new tab never inherits login merely by opening a protected link', () => {
+  for (const type of ['navigate','back_forward']) {
+    const page = tab({token:'opener-routing-id'},type);
+    page.run();
+    assert.equal(page.storage.has('token'), false);
+  }
 });

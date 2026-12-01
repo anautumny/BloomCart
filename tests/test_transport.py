@@ -110,6 +110,34 @@ class Peer:
         self.until(lambda values:values.get("ready") and not values.get("loading",False))
 
 class ReflexTransportTests(unittest.TestCase):
+    def test_refresh_reconnects_signed_in_tab_while_new_tab_starts_signed_out(self):
+        with TemporaryDirectory() as directory:
+            store = Store(Path(directory)/"refresh.sqlite3", LIVE)
+            store.initialize()
+            with patch.object(Store,"initialize"):
+                from bloomcart.bloomcart import app
+            token = uuid4().hex
+            with patch.object(state_module,"STORE",store), TestClient(app(),base_url="http://localhost:8001") as client:
+                def connect(routing):
+                    return client.websocket_connect("ws://localhost:8001/_event/?EIO=4&transport=websocket&token="+routing,
+                        headers={"origin":"http://localhost:3001","connection":"Upgrade","upgrade":"websocket"},
+                        subprotocols=["0.11.0"])
+                with connect(token) as ws:
+                    first = Peer(ws); first.start(); first.until(lambda v:"login_role" in v)
+                    first.action("login", {"form_data":{"__reflex_form_data__":[]}})
+                    first.until(lambda v:len(v.get("login_errors",{}))==2)
+                    first.login("user")
+                with connect(token) as ws:
+                    refreshed = Peer(ws); refreshed.route="/shop"; refreshed.start()
+                    refreshed.until(lambda v:v.get("role")=="user")
+                    refreshed.action("load_shop")
+                    refreshed.until(lambda v:v.get("ready") and len(v.get("products",[]))>0)
+                    self.assertNotIn("/",refreshed.redirects)
+                    with connect(uuid4().hex) as new_ws:
+                        new = Peer(new_ws); new.start(); new.until(lambda v:"login_role" in v)
+                        new.route="/shop"; new.action("load_shop"); new.until(lambda v:"/" in new.redirects)
+                        self.assertEqual(new.values.get("role",""),"")
+
     def test_new_tab_ignores_legacy_cookie_and_protected_links_return_home(self):
         with TemporaryDirectory() as directory:
             store = Store(Path(directory)/"tab-isolation.sqlite3", LIVE)

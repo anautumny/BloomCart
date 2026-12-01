@@ -27,7 +27,7 @@ class TabAuthenticationTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn("private-session", str(events))
             self.assertNotIn("private-session", str(self.state.dict()))
 
-    async def test_connection_change_discards_login_and_does_not_restore_cookie(self):
+    async def test_refresh_connection_keeps_the_same_tab_login(self):
         self.state._auth_token = "private-old-session"
         self.state.role = "admin"
         self.state._auth_connection = "old-connection"
@@ -36,6 +36,12 @@ class TabAuthenticationTests(unittest.IsolatedAsyncioTestCase):
         # RouterData uses transport-specific session metadata in real connections.
         with patch.object(type(self.state.router.session), "session_id", "new-connection", create=True):
             self.state._check_tab_session()
+        self.assertEqual(self.state._auth_token, "private-old-session")
+        self.assertEqual(self.state.role, "admin")
+
+    async def test_fresh_tab_state_does_not_restore_a_cookie(self):
+        self.state.router = RouterData.from_router_data({"headers": {"cookie": "bloomcart_session=private-old-session"}})
+        self.state._check_tab_session()
         self.assertEqual(self.state._auth_token, "")
         self.assertEqual(self.state.role, "")
 

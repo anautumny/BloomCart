@@ -132,11 +132,29 @@ def validate_registration(payload: dict) -> dict[str, str]:
         errors["email"] = "Enter a valid email address."
     if not isinstance(password, str) or not 8 <= len(password) <= 256 or not password.strip():
         errors["password"] = "Use 8-256 characters."
-    if not isinstance(confirmation, str) or password != confirmation:
+    if not isinstance(confirmation, str) or not confirmation:
+        errors["password_confirmation"] = "Confirm your password."
+    elif password != confirmation:
         errors["password_confirmation"] = "Your passwords must match."
     if errors:
         raise ValidationError(errors)
     return {"name": name.strip(), "email": email.strip().casefold(), "password": password, "username": username}
+
+
+def validate_login(payload):
+    payload = payload if isinstance(payload, dict) else {}
+    errors = {}
+    identity, password = payload.get("email", ""), payload.get("password", "")
+    if not isinstance(identity, str) or not identity.strip():
+        errors["email"] = "Enter your email or username."
+    elif len(identity) > 254:
+        errors["email"] = "Use 254 characters or fewer."
+    if not isinstance(password, str) or not password:
+        errors["password"] = "Enter your password."
+    elif len(password) > 256:
+        errors["password"] = "Use 256 characters or fewer."
+    if errors:
+        raise ValidationError(errors)
 
 
 

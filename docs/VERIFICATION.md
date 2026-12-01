@@ -2,6 +2,28 @@
 
 Verified on Windows with Python 3.13.18, Reflex 0.11.0 and Uvicorn 0.54.0.
 
+## Inline validation and refresh persistence - 1 December 2026
+
+- Audited login, signup, product editing, supply quantities, flower letters,
+  selection/payment guidance and customization errors. Findings and boundaries
+  are recorded in `docs/VALIDATION_AUDIT.md`.
+- Empty/invalid form submissions show errors under the relevant controls rather
+  than relying on browser validation bubbles. Inputs expose invalid state and
+  error associations, submission focuses the first invalid control, and editing
+  clears the matching stale error. Form-level authentication, network, stale-edit
+  and stock conflicts remain separate. Shared persistence validators still apply.
+- Refresh preserves the tab's framework routing identifier and private server
+  authentication. A fresh tab still starts signed out; role checks, expiry and
+  logout remain enforced. An actual WebSocket test reconnected the same signed-in
+  routing State and then checked a separate signed-out tab.
+- Passed 216 discovered Python tests (163 passes, 53 emulator-only skips),
+  10 JavaScript tests, all 56 separate Firebase emulator tests and the production
+  frontend build. Production HTML checks confirmed login/signup custom validation
+  forms and semantic required controls. Invalid-form tests verified no database
+  or authentication calls, per-field errors, valid zero stock and draft retention.
+- This was source/transport/compiled-HTML verification; no interactive browser or
+  assistive-technology check was performed. Changes remain local until requested.
+
 ## Firestore collection consolidation - 1 December 2026
 
 - Applied the reviewed migration to the live Firebase project for exclusive

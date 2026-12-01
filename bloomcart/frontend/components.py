@@ -4,6 +4,7 @@ from bloomcart.domain.art_catalog import FLOWERS
 from bloomcart.backend.state import AppState as S
 from bloomcart.frontend.shopping import bouquet_preview
 from bloomcart.domain.models import ProductView, CartLine, OrderView
+from bloomcart.frontend.validation import error_props, field_error
 from bloomcart.frontend.confirmations import confirm_action, confirmation_content, logout_button
 
 def brand() -> rx.Component:
@@ -53,7 +54,7 @@ def feedback(show_icons: bool = True) -> rx.Component:
     return rx.vstack(
         rx.cond(S.loading & S.ready, rx.hstack(rx.spinner(size="1"), rx.text("Updating this view...", size="2"),
             align="center", spacing="2", class_name="inline-loading", role="status", aria_live="polite")),
-        rx.cond(S.checking_out, rx.hstack(rx.spinner(size="1"), rx.text("Processing your demo payment...",size="2"),
+        rx.cond(S.checking_out, rx.hstack(rx.spinner(size="1"), rx.text("Processing your payment...",size="2"),
             align="center",spacing="2",class_name="inline-loading",role="status",aria_live="polite")),
         rx.cond(S.error!="",rx.vstack(
             rx.callout(S.error,**({"icon":"circle-alert"} if show_icons else {}),color_scheme="red",role="alert",width="100%"),
@@ -163,7 +164,7 @@ def order_row(order: rx.Var[OrderView]) -> rx.Component:
 
 def _field(label: str, name: str, control: rx.Component) -> rx.Component:
     return rx.vstack(rx.el.label(label,html_for="product-"+name),control,
-        rx.cond(S.field_errors.get(name,"")!="",rx.text(S.field_errors.get(name,""),class_name="field-error",role="alert")),
+        field_error(S.field_errors, name, "product-"+name),
         spacing="2",width="100%",class_name="form-field")
 
 def product_dialog() -> rx.Component:
@@ -178,29 +179,29 @@ def product_dialog() -> rx.Component:
         rx.form(
             rx.grid(
                 rx.vstack(
-                    _field("Product name *","name",rx.input(id="product-name",name="name",value=S.edit_name,
+                    _field("Product name *","name",rx.input(id="product-name",**error_props(S.field_errors,"name","product-name"),name="name",value=S.edit_name,
                         on_change=S.set_edit_name,placeholder="e.g. Garden Rose Bouquet",required=True,
                         max_length=80,disabled=S.form_saving,width="100%")),
                     rx.grid(
-                        _field("Category *","category",rx.input(id="product-category",name="category",value=S.edit_category,
+                        _field("Category *","category",rx.input(id="product-category",**error_props(S.field_errors,"category","product-category"),name="category",value=S.edit_category,
                             on_change=S.set_edit_category,placeholder="Choose or type a category",list="product-categories",
                             required=True,max_length=40,disabled=S.form_saving,width="100%")),
-                        _field("Flower design","art",rx.select.root(rx.select.trigger(id="product-art",width="100%"),
+                        _field("Flower design","art",rx.select.root(rx.select.trigger(id="product-art",**error_props(S.field_errors,"art","product-art"),width="100%"),
                             rx.select.content(*[rx.select.item(value["name"],value=key) for key,value in FLOWERS.items()]),
                             value=S.edit_art,on_change=S.set_edit_art,disabled=S.form_saving)),
                         columns={"initial":"1","xs":"2"},spacing="4",width="100%",class_name="editor-detail-grid"),
                     rx.el.datalist(*[rx.el.option(value=category) for category in ("Bouquets","Single stems","Gift sets")],id="product-categories"),
-                    _field("Description","description",rx.text_area(id="product-description",name="description",
+                    _field("Description","description",rx.text_area(id="product-description",**error_props(S.field_errors,"description","product-description"),name="description",
                         value=S.edit_description,on_change=S.set_edit_description,
                         placeholder="Describe the flowers, occasion, or feeling behind this arrangement.",
                         max_length=500,rows="3",disabled=S.form_saving,width="100%")),
                     rx.separator(width="100%",class_name="editor-divider"),
                     rx.heading("Price & availability",as_="h3",class_name="form-section-title"),
                     rx.grid(
-                        _field("Price (PHP) *","price",rx.input(id="product-price",name="price",value=S.edit_price,
+                        _field("Price (PHP) *","price",rx.input(id="product-price",**error_props(S.field_errors,"price","product-price"),name="price",value=S.edit_price,
                             on_change=S.set_edit_price,type="number",placeholder="0.00",min="0.01",max="100000",step="0.01",
                             required=True,disabled=S.form_saving,width="100%")),
-                        _field("Stock quantity *","stock",rx.input(id="product-stock",name="stock",value=S.edit_stock,
+                        _field("Stock quantity *","stock",rx.input(id="product-stock",**error_props(S.field_errors,"stock","product-stock"),name="stock",value=S.edit_stock,
                             on_change=S.set_edit_stock,type="number",min="0",max="100000",step="1",required=True,
                             disabled=S.form_saving,width="100%")),
                         columns="2",spacing="4",width="100%",class_name="editor-price-grid"),
@@ -225,7 +226,7 @@ def product_dialog() -> rx.Component:
                     rx.button(rx.cond(S.form_saving,"Saving...","Save product"),type="submit",
                         disabled=S.form_saving,loading=S.form_saving,aria_busy=S.form_saving,class_name="primary-button"),spacing="3"),
                 justify="between",align="center",spacing="4",wrap="wrap",class_name="editor-footer"),
-            on_submit=S.save_product,reset_on_submit=False,width="100%"),
+            on_submit=S.save_product,no_validate=True,reset_on_submit=False,width="100%"),
         rx.alert_dialog.root(
             confirmation_content("Discard product edits?", "Your unsaved product changes will be lost.",
                 S.discard_product_edits, confirm_label="Discard edits", cancel_label="Keep editing", destructive=True),
@@ -270,8 +271,8 @@ def receipt_content() -> rx.Component:
             rx.hstack(rx.text(S.receipt["reference"],weight="medium"),rx.text(S.receipt["placed"],size="1",color='var(--muted)'),justify="between",width="100%",wrap="wrap"),
             rx.text(S.receipt["summary"],white_space="pre-line",size="2",line_height="1.9"),rx.separator(width="100%"),
             rx.hstack(rx.text("Total"),rx.text(S.receipt["total"],weight="bold"),justify="between",width="100%"),
-            rx.hstack(rx.text(S.receipt.get("payment_label","Demo checkout"),size="2"),
-                rx.badge("Paid · Demo",class_name="demo-paid-badge"),justify="between",align="center",width="100%",wrap="wrap"),
+            rx.hstack(rx.text(S.receipt.get("payment_label","Simulated payment"),size="2"),
+                rx.badge("Paid · Simulated",class_name="demo-paid-badge"),justify="between",align="center",width="100%",wrap="wrap"),
             rx.text("Saved in My orders, so you can find it again anytime.",size="1",color="var(--muted)"),
             rx.link("Create a flower letter",href="/make-gift/"+S.receipt["id"].to_string(),class_name="primary-link gift-receipt-link"),
             rx.dialog.close(rx.button("Done",class_name="primary-button",width="100%")),

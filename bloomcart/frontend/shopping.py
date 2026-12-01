@@ -184,30 +184,30 @@ def _direct_purchase_content() -> rx.Component:
             rx.text("Payment method",class_name="payment-heading",margin_top="20px"),
             rx.text("Simulation only. No real money or account details are needed.",class_name="payment-note"),
             rx.vstack(*[rx.el.button(rx.el.span(label,class_name="payment-option-name"),
-                rx.el.span("Demo",class_name="payment-demo-tag"),type="button",
+                type="button",
                 on_click=S.set_direct_payment_method(key),aria_pressed=S.direct_payment_method==key,
                 disabled=S.checking_out,class_name=rx.cond(S.direct_payment_method==key,"payment-option selected","payment-option"))
                 for key,label in (("gcash","GCash"),("maya","Maya"),("card","Bank card"))],
-                spacing="2",width="100%",role="group",aria_label="Buy now demo payment method",margin_top="12px"),
+                spacing="2",width="100%",role="group",aria_label="Buy now payment method",margin_top="12px"),
             rx.cond(S.direct_payment_method=="",rx.text("Choose a payment method to continue.",class_name="form-help",margin_top="12px")),
             rx.cond((S.direct_items.length()>0) & ~S.direct_available,rx.callout("This arrangement is unavailable. Choose another flower or finish before paying.",
                 color_scheme="amber",role="status",margin_top="16px")),
             rx.cond(S.buy_now_error!="",rx.callout(S.buy_now_error,color_scheme="red",role="alert",margin_top="16px")),
             rx.cond((S.buy_now_error!="") & (S.direct_items.length()==0),rx.el.button("Try again",type="button",
                 custom_attrs={"data-purchase-action":"buy"},disabled=S.checking_out,class_name="primary-button",margin_top="12px")),
-            rx.cond(S.checking_out,rx.text("Processing your demo payment...",role="status",class_name="inline-loading",margin_top="16px")),
+            rx.cond(S.checking_out,rx.text("Processing your payment...",role="status",class_name="inline-loading",margin_top="16px")),
             align="stretch",spacing="0",width="100%")),
             class_name="direct-purchase-body"),
         rx.box(rx.vstack(rx.text("Order total",class_name="purchase-label"),
                          rx.text(rx.cond(S.buying_now,"Checking total...",S.direct_total),class_name="purchase-price"),spacing="1",align="start"),
-            confirm_action(rx.button(rx.cond(S.checking_out,"Processing...","Pay with demo funds"),type="button",
+            confirm_action(rx.button(rx.cond(S.checking_out,"Processing...","Pay now"),type="button",
                 loading=S.checking_out | S.buying_now,aria_busy=S.checking_out | S.buying_now,
                 disabled=S.checking_out | S.buying_now | ~S.direct_available | (S.direct_payment_method==""),
                 width="100%",class_name="primary-button"),
                 "Buy this arrangement?", "Confirm " + S.direct_total + " using " +
                     rx.match(S.direct_payment_method,("gcash","GCash"),("maya","Maya"),"Bank card").to(str) +
-                    " demo funds for your selected quantity. Other cart items stay saved. No real money will be charged.",
-                S.confirm_buy_now,confirm_label="Confirm demo payment",cancel_label="Review order"),
+                    " for your selected quantity. Other cart items stay saved. No real money will be charged.",
+                S.confirm_buy_now,confirm_label="Confirm payment",cancel_label="Review order"),
             class_name="customization-footer direct-purchase-footer"))
 
 

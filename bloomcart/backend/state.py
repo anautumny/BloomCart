@@ -8,17 +8,17 @@ import reflex as rx
 
 from bloomcart.domain.art_catalog import (FLOWERS, COLORS, WRAPS, RIBBON_COLORS, DEFAULT_COLORS, ARRANGEMENTS,
                                   arrangement_kind, bouquet_image, wrap_image)
-from bloomcart.domain.inventory import COMPONENTS, ComponentField, demand, requirements
+from bloomcart.domain.inventory import COMPONENTS, ComponentField, demand, requirements, validate_quantities
 from bloomcart.backend.live import LIVE
 from bloomcart.backend.factory import create_store
 from bloomcart.config.settings import BACKEND
 from bloomcart.domain.models import ProductView, CartLine, OrderView
 from bloomcart.domain.errors import Unauthorized, Forbidden, Conflict, StorageUnavailable, ValidationError, LoginLimited
-from bloomcart.domain.commerce import selected_cart_summary, money
+from bloomcart.domain.commerce import selected_cart_summary, money, validate_login, validate_registration, validate_product
 
 STORE = create_store()
 EMPTY_ORDER: OrderView = {"id":0,"reference":"","customer":"","total":"","summary":"","placed":"",
-                         "payment_method":"demo","payment_label":"Demo checkout","payment_status":""}
+                         "payment_method":"demo","payment_label":"Simulated payment","payment_status":""}
 
 EMPTY_PRODUCT: ProductView = {"id":0,"name":"","category":"","description":"","price":"","price_input":"",
     "stock":0,"status":"","status_key":"out","art":"rose","image":"","archived":False,"version":0,"default_color":"rose","arrangement_kind":"bouquet","contents":"7 flower stems"}
@@ -53,6 +53,7 @@ class AppState(rx.State):
     login_email: str = ""
     login_role: str = "user"
     login_error: str = ""
+    login_errors: dict[str, str] = {}
     signing_in: bool = False
     signing_out: bool = False
     signup_name: str = ""
@@ -108,6 +109,7 @@ class AppState(rx.State):
     component_dirty: bool = False
     component_saving: bool = False
     component_error: str = ""
+    component_errors: dict[str, str] = {}
     _component_original: dict[str, int] = {}
     _component_edit_versions: dict[str, int] = {}
     _component_edit_config: int = 0
@@ -211,8 +213,8 @@ class AppState(rx.State):
     def _check_tab_session(self):
         connection = self.router.session.session_id
         if connection and connection != self._auth_connection:
-            if self._auth_connection:
-                self._signed_out()
+            # A page reload reconnects the same tab's routing State. Fresh tabs
+            # get a new routing ID before hydration and start with empty State.
             self._auth_connection = connection
 
     def _enter_workspace(self):
@@ -252,6 +254,7 @@ class AppState(rx.State):
         self.signup_name = self.signup_email = self.signup_error = ""
         self.signup_username = ""
         self.signup_errors = {}
+        self.login_errors, self.component_errors = {}, {}
         self.form_error, self.field_errors = "", {}
         self.edit_name = self.edit_category = self.edit_description = ""
         self.edit_price = self.edit_stock = self.edit_art = ""
@@ -273,6 +276,12 @@ class AppState(rx.State):
     def set_login_email(self, value: str):
         if isinstance(value,str) and len(value)<=254:
             self.login_email=value
+            self.clear_login_error("email")
+
+    @rx.event
+    def clear_login_error(self, key: str):
+        self.login_errors = {k: v for k, v in self.login_errors.items() if k != key}
+        self.login_error = ""
 
     @rx.event
     async def login(self, form_data: dict):
@@ -282,6 +291,13 @@ class AppState(rx.State):
 
     async def _password_login(self, form_data: dict):
         if self.signing_in or self.signing_up: return
+        self.login_error, self.login_errors = "", {}
+        try:
+            validate_login(form_data)
+        except ValidationError as error:
+            self.login_errors = error.errors
+            yield rx.set_focus("login-" + next(iter(error.errors)))
+            return
         self.signing_in,self.login_error = True,""
         email = form_data.get("email","") if isinstance(form_data,dict) else ""
         password = form_data.get("password","") if isinstance(form_data,dict) else ""
@@ -359,29 +375,44 @@ class AppState(rx.State):
     def set_signup_name(self, value: str):
         if isinstance(value, str):
             self.signup_name = value[:80]
+            self.clear_signup_error("name")
 
     @rx.event
     def set_signup_email(self, value: str):
         if isinstance(value, str):
             self.signup_email = value[:254]
+            self.clear_signup_error("email")
 
     @rx.event
     def set_signup_username(self, value: str):
         if isinstance(value, str):
             self.signup_username = value[:24]
+            self.clear_signup_error("username")
+
+    @rx.event
+    def clear_signup_error(self, key: str):
+        self.signup_errors = {k: v for k, v in self.signup_errors.items() if k != key and not (key == "password" and k == "password_confirmation")}
+        self.signup_error = ""
 
 
     @rx.event
     async def register(self, form_data: dict):
         if self.signing_up or self.signing_in:
             return
-        self.signing_up, self.signup_error, self.signup_errors = True, "", {}
+        self.signup_error, self.signup_errors = "", {}
         payload = form_data if isinstance(form_data, dict) else {}
-        name, email = payload.get("name", ""), payload.get("email", "")
+        name, email, username = (payload.get(key, "") for key in ("name", "email", "username"))
         self.signup_name = name[:80] if isinstance(name, str) else ""
         self.signup_email = email[:254] if isinstance(email, str) else ""
-        username = payload.get("username", "")
         self.signup_username = username[:24] if isinstance(username, str) else ""
+        try:
+            validate_registration(payload)
+        except ValidationError as error:
+            self.signup_errors = error.errors
+            key = next(k for k in ("name", "username", "email", "password", "password_confirmation") if k in error.errors)
+            yield rx.set_focus("signup-" + key.replace("_", "-"))
+            return
+        self.signing_up, self.signup_error, self.signup_errors = True, "", {}
         yield
         yield rx.set_value("signup-password", "")
         yield rx.set_value("signup-password-confirmation", "")
@@ -390,6 +421,7 @@ class AppState(rx.State):
         except ValidationError as error:
             self.signup_errors = error.errors
             self.signup_error = "Check the highlighted fields."
+            yield rx.set_focus("signup-" + next(iter(error.errors)).replace("_", "-"))
         except LoginLimited:
             self.signup_error = "Too many attempts. Please wait before trying again."
         except StorageUnavailable:
@@ -714,6 +746,8 @@ class AppState(rx.State):
         if key in COMPONENTS and isinstance(value, str) and len(value) <= 6 and not self.component_saving:
             self._start_component_edit()
             self.component_entries[key] = value
+            self.component_errors = {k: v for k, v in self.component_errors.items() if k != key}
+            self.component_error = ""
 
     @rx.event
     def set_component_tracking_edit(self, value: bool):
@@ -744,6 +778,18 @@ class AppState(rx.State):
             return
         values = {key: value for key, value in self.component_entries.items()
                   if value != str(self._component_original.get(key, 0))}
+        self.component_errors, self.component_error = {}, ""
+        try:
+            validate_quantities(values)
+        except ValidationError as error:
+            self.component_errors = error.errors
+            key = next(iter(error.errors))
+            if key in COMPONENTS:
+                self.component_group = COMPONENTS[key]["group"]
+                if self.component_group == "flowers":
+                    self.component_flower = key.split("__")[1]
+                yield rx.set_focus("component-" + key)
+            return
         self.component_saving, self.component_error = True, ""
         yield
         try:
@@ -751,8 +797,11 @@ class AppState(rx.State):
                 self._component_edit_versions, self.component_tracking_edit, self._component_edit_config)
         except (Unauthorized, Forbidden) as error:
             yield await self._denied(error)
-        except (Conflict, ValidationError) as error:
-            self.component_error = str(error) if isinstance(error, Conflict) else error.errors.get("components", str(error))
+        except ValidationError as error:
+            self.component_errors = error.errors
+            self.component_error = error.errors.get("components", "Check the highlighted quantities.")
+        except Conflict as error:
+            self.component_error = str(error)
         except StorageUnavailable:
             self.component_error = "We couldn't confirm the stock update. Reload quantities before trying again."
         else:
@@ -953,7 +1002,7 @@ class AppState(rx.State):
         if self.checking_out or self.buying_now or self.busy_id or not self.buy_now_open or not self._direct_selection:
             return
         if self.direct_payment_method not in {"gcash", "maya", "card"}:
-            self.buy_now_error = "Choose a demo payment method to continue."
+            self.buy_now_error = "Choose a payment method to continue."
             return
         self.checking_out, self.buy_now_error = True, ""
         if not self._direct_request_key:
@@ -1139,7 +1188,7 @@ class AppState(rx.State):
     async def checkout(self):
         if self.checking_out or self.busy_id: return
         if self.payment_method not in {"gcash", "maya", "card"}:
-            self.payment_error = "Choose a demo payment method to continue."
+            self.payment_error = "Choose a payment method to continue."
             return
         self._sync_cart_selection()
         if not self.selected_cart_ids:
@@ -1268,26 +1317,50 @@ class AppState(rx.State):
         if not self.form_saving:
             self.discard_product_open = self.form_open = False
 
+    def _clear_product_error(self, key):
+        self.field_errors = {k: v for k, v in self.field_errors.items() if k != key}
+        self.form_error = ""
+
     @rx.event
-    def set_edit_name(self,value:str): self.edit_name=value[:80]
+    def set_edit_name(self,value:str):
+        self.edit_name=value[:80]
+        self._clear_product_error("name")
     @rx.event
-    def set_edit_category(self,value:str): self.edit_category=value[:40]
+    def set_edit_category(self,value:str):
+        self.edit_category=value[:40]
+        self._clear_product_error("category")
     @rx.event
-    def set_edit_description(self,value:str): self.edit_description=value[:500]
+    def set_edit_description(self,value:str):
+        self.edit_description=value[:500]
+        self._clear_product_error("description")
     @rx.event
-    def set_edit_price(self,value:str): self.edit_price=value[:20]
+    def set_edit_price(self,value:str):
+        self.edit_price=value[:20]
+        self._clear_product_error("price")
     @rx.event
-    def set_edit_stock(self,value:str): self.edit_stock=value[:12]
+    def set_edit_stock(self,value:str):
+        self.edit_stock=value[:12]
+        self._clear_product_error("stock")
     @rx.event
-    def set_edit_art(self,value:str): self.edit_art=value
+    def set_edit_art(self,value:str):
+        self.edit_art=value
+        self._clear_product_error("art")
 
     @rx.event
     async def save_product(self,form_data:dict):
         if self.form_saving or not self.form_open: return
-        self.form_saving,self.form_error,self.field_errors=True,"",{}
+        self.form_error,self.field_errors="",{}
         token,product_id,version=self._auth_token,self._editing_id,self._editing_version
+        form_data = form_data if isinstance(form_data, dict) else {}
         payload={key:form_data.get(key,"") for key in ("name","category","description","price","stock")}
         payload["art"]=self.edit_art
+        try:
+            validate_product(payload)
+        except ValidationError as error:
+            self.field_errors = error.errors
+            yield rx.set_focus("product-" + next(iter(error.errors)))
+            return
+        self.form_saving=True
         yield
         try:
             if product_id:
@@ -1298,6 +1371,7 @@ class AppState(rx.State):
             yield await self._denied(error)
         except ValidationError as error:
             self.field_errors,self.form_error=error.errors,"Check the highlighted fields."
+            yield rx.set_focus("product-" + next(iter(error.errors)))
         except Conflict as error:
             self.form_error=str(error)
         except StorageUnavailable:

@@ -199,6 +199,8 @@ class FirebaseStore:
             self._require(token, "admin", tx)
             try:
                 values = validate_quantities(quantities)
+            except ValidationError:
+                raise
             except ValueError as error:
                 raise ValidationError({"components": str(error)}) from None
             config = self._component_config(tx)
@@ -584,7 +586,7 @@ class FirebaseStore:
             "placed": datetime.fromtimestamp(row["created_at"], timezone.utc).astimezone(
                 timezone(timedelta(hours=8))).strftime("%d %b %Y, %I:%M %p"),
             "payment_method": row.get("payment_method", "demo"),
-            "payment_label": PAYMENTS.get(row.get("payment_method", "demo"), "Demo checkout"), "payment_status": "simulated_paid"}
+            "payment_label": PAYMENTS.get(row.get("payment_method", "demo"), "Simulated payment"), "payment_status": "simulated_paid"}
 
     @available
     def order_history(self, token, page=1):
@@ -705,6 +707,8 @@ class FirebaseStore:
                 raise Conflict("That letter is not available for this account.")
             try:
                 values = validate_gift(payload, self._gift_items(order, tx))
+            except ValidationError:
+                raise
             except ValueError as error:
                 raise ValidationError({"gift": str(error)}) from None
             if old and old.get("active") and all(old.get(key) == value for key, value in values.items()):

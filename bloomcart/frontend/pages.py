@@ -196,7 +196,7 @@ def cart() -> rx.Component:
                     rx.box(rx.text("Payment method",class_name="payment-heading"),
                         rx.text("Simulation only. No money or account details are needed.",class_name="payment-note"),
                         rx.vstack(*[rx.el.button(
-                            rx.el.span(label,class_name="payment-option-name"),rx.el.span("Demo",class_name="payment-demo-tag"),
+                            rx.el.span(label,class_name="payment-option-name"),
                             type="button",on_click=S.set_payment_method(key),aria_pressed=S.payment_method==key,
                             disabled=S.checking_out,class_name=rx.cond(S.payment_method==key,"payment-option selected","payment-option"))
                             for key,label in (("gcash","GCash"),("maya","Maya"),("card","Bank card"))],
@@ -204,14 +204,14 @@ def cart() -> rx.Component:
                         rx.cond(S.payment_error!="",rx.text(S.payment_error,class_name="field-error",role="alert")),
                         class_name="payment-methods"),
                     rx.cond(S.payment_method=="",rx.text("Choose a payment method to continue.",class_name="form-help",margin_top="14px")),
-                    confirm_action(rx.button(rx.cond(S.checking_out,"Simulating payment...","Pay " + S.selected_cart_total + " with demo funds"),
+                    confirm_action(rx.button(rx.cond(S.checking_out,"Simulating payment...","Pay " + S.selected_cart_total),
                         type="button",loading=S.checking_out,aria_busy=S.checking_out,
                         disabled=~S.selected_checkout_allowed | S.checking_out | (S.busy_id!=0) | (S.payment_method==""),
                         width="100%",class_name="primary-button",margin_top="24px"),
-                        "Place this demo order?", "Confirm " + S.selected_cart_total + " for your selected arrangements using " +
+                        "Place this order?", "Confirm " + S.selected_cart_total + " for your selected arrangements using " +
                             rx.match(S.payment_method,("gcash","GCash"),("maya","Maya"),"Bank card").to(str) +
-                            " demo funds. Unselected items stay in your cart. No real money will be charged.",
-                        S.checkout, confirm_label="Confirm demo payment", cancel_label="Review cart"),
+                            ". Unselected items stay in your cart. No real money will be charged.",
+                        S.checkout, confirm_label="Confirm payment", cancel_label="Review cart"),
                     rx.text("This confirms your order without charging real money.",size="1",color='var(--muted)',margin_top="12px",text_align="center"),
                     rx.link("Keep browsing",href="/shop",class_name="keep-browsing"),class_name="checkout-panel"),
                 columns={"initial":"1","lg":"2"},spacing="6",width="100%",class_name="cart-grid"),

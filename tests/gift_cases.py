@@ -27,7 +27,7 @@ class GiftCases:
         request = uuid4().hex
         order = self.store.checkout(self.token, request, quote, "gcash")
         self.assertEqual((order["payment_method"], order["payment_status"]), ("gcash", "simulated_paid"))
-        self.assertEqual(self.store.receipt(self.token, order["id"])["payment_label"], "GCash (demo)")
+        self.assertEqual(self.store.receipt(self.token, order["id"])["payment_label"], "GCash")
         self.assertEqual(self.store.checkout(self.token, request, quote, "card"), order)
 
     def test_gift_uses_purchased_snapshot_and_public_view_omits_private_purchase_data(self):

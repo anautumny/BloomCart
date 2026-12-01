@@ -1,5 +1,6 @@
 """Shared component definitions and stock arithmetic; persistence lives in Store."""
 from collections import Counter
+from bloomcart.domain.errors import ValidationError
 from typing import TypedDict
 from bloomcart.domain.art_catalog import FLOWERS, COLORS, WRAPS, RIBBON_COLORS, ARRANGEMENTS, arrangement_kind
 
@@ -57,12 +58,15 @@ def apply_availability(lines, inventory):
 
 def validate_quantities(quantities):
     if not isinstance(quantities, dict) or len(quantities) > len(COMPONENTS):
-        raise ValueError("Enter valid customization quantities.")
-    result = {}
+        raise ValidationError({"components": "Enter valid customization quantities."})
+    result, errors = {}, {}
     for key, value in quantities.items():
         if key not in COMPONENTS or isinstance(value, bool) or len(str(value)) > 6 or not str(value).isascii() or not str(value).isdigit():
-            raise ValueError("Enter whole stock quantities from 0 to 100,000.")
-        if not 0 <= int(value) <= 100000:
-            raise ValueError("Enter whole stock quantities from 0 to 100,000.")
-        result[key] = int(value)
+            errors[key if key in COMPONENTS else "components"] = "Enter a whole number from 0 to 100,000."
+        elif not 0 <= int(value) <= 100000:
+            errors[key] = "Enter a whole number from 0 to 100,000."
+        else:
+            result[key] = int(value)
+    if errors:
+        raise ValidationError(errors)
     return result

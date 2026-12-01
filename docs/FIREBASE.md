@@ -81,7 +81,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev.ps1 run
 
 Visit http://localhost:3001/signup and create a customer with a name, unique username, email and matching password. The account can enter the shop immediately without an email-confirmation step. Email addresses hosted by Gmail still work as ordinary email/password accounts. Signup cannot create admins, including when a forged role is submitted.
 
-Both account types use `/login`. Firebase custom claims determine admin status; choosing an admin URL does not change a customer's permissions. New tabs and refreshed connections start signed out and protected links return to `/`. Existing accounts and purchased orders are retained.
+Both account types use `/login`. Firebase custom claims determine admin status; choosing an admin URL does not change a customer's permissions. Refreshing the current tab keeps its valid login. New tabs start signed out and protected links return to `/`. Existing accounts and purchased orders are retained.
 
 Usernames contain 3–24 ASCII letters, numbers or underscores and are unique without case distinctions. Passwords must contain at least 8 characters and meet the Firebase project's policy.
 

@@ -340,6 +340,8 @@ class Store:
             self._require(db, token, "admin")
             try:
                 quantities = validate_quantities(quantities)
+            except ValidationError:
+                raise
             except ValueError as error:
                 raise ValidationError({"components": str(error)}) from None
             current = self._components(db)
@@ -445,7 +447,7 @@ class Store:
                     ("\n  " + arrangement_label(item["petal_color"],item["wrap_style"],item["ribbon_color"]) if item["petal_color"] else "")
                     for item in items),
                 "placed":datetime.fromtimestamp(row["created_at"],timezone.utc).astimezone(timezone(timedelta(hours=8))).strftime("%d %b %Y, %I:%M %p"),
-                "payment_method": row["payment_method"], "payment_label": PAYMENTS.get(row["payment_method"], "Demo checkout"),
+                "payment_method": row["payment_method"], "payment_label": PAYMENTS.get(row["payment_method"], "Simulated payment"),
                 "payment_status": "simulated_paid"}
 
     def order_history(self, token: str, page: int = 1) -> dict:
@@ -497,6 +499,8 @@ class Store:
                 raise Conflict("That purchased order is not available for this account.")
             try:
                 values = validate_gift(payload, self._gift_items(db, order_id))
+            except ValidationError:
+                raise
             except ValueError as error:
                 raise ValidationError({"gift": str(error)}) from None
             old = db.execute("SELECT * FROM gifts WHERE order_id=? AND user_id=?", (order_id, user.id)).fetchone()

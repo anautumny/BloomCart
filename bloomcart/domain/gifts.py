@@ -1,9 +1,10 @@
 """Validated simulated-payment choices and digital flower-letter snapshots."""
 from typing import TypedDict
+from bloomcart.domain.errors import ValidationError
 from bloomcart.domain.art_catalog import (FLOWERS, COLORS, WRAPS, RIBBON_COLORS, DEFAULT_COLORS,
     ARRANGEMENTS, bouquet_image, wrap_image, arrangement_label)
 
-PAYMENTS = {"gcash": "GCash (demo)", "maya": "Maya (demo)", "card": "Bank card (demo)", "demo": "Demo checkout"}
+PAYMENTS = {"gcash": "GCash", "maya": "Maya", "card": "Bank card", "demo": "Simulated payment"}
 GIFT_THEMES = {"rose": "Blush rose", "sage": "Garden sage", "ivory": "Warm ivory"}
 
 
@@ -40,7 +41,7 @@ EMPTY_GIFT: GiftView = {"id": "", "flower_name": "A little bloom", "art": "rose"
 
 def payment_label(method):
     if not isinstance(method, str) or method not in PAYMENTS:
-        raise ValueError("Choose one of the demo payment methods.")
+        raise ValueError("Choose a payment method.")
     return PAYMENTS[method]
 
 
@@ -56,19 +57,22 @@ def purchased_flower(index, name, art, kind, petal, wrap, ribbon) -> PurchasedFl
 
 def validate_gift(payload, items):
     if not isinstance(payload, dict):
-        raise ValueError("Enter your letter details.")
+        raise ValidationError({"gift": "Enter your letter details."})
     item = next((item for item in items if item["key"] == str(payload.get("selected_key", ""))), None)
-    if item is None:
-        raise ValueError("Choose a flower from this purchased order.")
+    errors = {} if item is not None else {"selected_key": "Choose a flower from this purchased order."}
     result = {}
     for key, limit in (("sender", 80), ("recipient", 80), ("title", 100), ("message", 4000)):
         value = payload.get(key, "")
         if not isinstance(value, str) or not value.strip() or len(value.strip()) > limit:
-            raise ValueError(f"Enter {key.replace('_', ' ')} using 1–{limit} characters.")
-        result[key] = value.strip()
+            label = {"sender": "the sender's name", "recipient": "the recipient's name", "title": "a letter title", "message": "your message"}[key]
+            errors[key] = f"Enter {label} using 1–{limit} characters."
+        else:
+            result[key] = value.strip()
     theme = payload.get("theme", "")
     if not isinstance(theme, str) or theme not in GIFT_THEMES:
-        raise ValueError("Choose an available envelope color.")
+        errors["theme"] = "Choose an available envelope color."
+    if errors:
+        raise ValidationError(errors)
     # All flower details come from the authenticated customer's order snapshot.
     # Ignore supplied styling keys so older clients cannot restyle a purchase.
     return {**result, "theme": theme, "selected_key": item["key"], "flower_name": item["name"],

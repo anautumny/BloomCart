@@ -5,7 +5,7 @@ import reflex as rx
 import bloomcart.backend.state as app_state
 from bloomcart.config import settings
 from bloomcart.domain.art_catalog import COLORS, WRAPS, RIBBON_COLORS
-from bloomcart.domain.gifts import EMPTY_GIFT, GiftView, PurchasedFlower, GIFT_THEMES, gift_image, gift_wrap
+from bloomcart.domain.gifts import EMPTY_GIFT, GiftView, PurchasedFlower, GIFT_THEMES, gift_image, gift_wrap, validate_gift
 from bloomcart.domain.errors import Unauthorized, Forbidden, Conflict, ValidationError, StorageUnavailable
 
 
@@ -23,6 +23,7 @@ class GiftState(rx.State):
     saving: bool = False
     disabling: bool = False
     error: str = ""
+    field_errors: dict[str, str] = {}
     share_url: str = ""
     saved_active: bool = False
     dirty: bool = False
@@ -82,6 +83,7 @@ class GiftState(rx.State):
     def clear_editor(self):
         self.items, self.editor_ready = [], False
         self.sender = self.recipient = self.message = self.share_url = self.error = ""
+        self.field_errors = {}
         self.purchase_notice = ""
         self.letter_title, self.selected_key = "A little bloom for you", "0"
         self.saved_active, self._order_id, self._version = False, 0, 0
@@ -91,6 +93,7 @@ class GiftState(rx.State):
     async def load_editor(self):
         self.clear_editor()
         self.loading, self.error = True, ""
+        self.field_errors = {}
         yield
         account = await self.get_state(app_state.AppState)
         account._check_tab_session()
@@ -132,27 +135,38 @@ class GiftState(rx.State):
         item = next((item for item in self.items if item["key"] == value), None)
         if item and not self.saving:
             self.selected_key = value
+            self._clear_field_error("selected_key")
             if self.editor_ready: self.dirty = True
 
     @rx.event
     def set_sender(self, value: str):
         if isinstance(value, str) and not self.saving:
             self.sender, self.dirty = value[:80], True
+            self._clear_field_error("sender")
     @rx.event
     def set_recipient(self, value: str):
         if isinstance(value, str) and not self.saving:
             self.recipient, self.dirty = value[:80], True
+            self._clear_field_error("recipient")
     @rx.event
     def set_letter_title(self, value: str):
         if isinstance(value, str) and not self.saving:
             self.letter_title, self.dirty = value[:100], True
+            self._clear_field_error("title")
     @rx.event
     def set_message(self, value: str):
         if isinstance(value, str) and not self.saving:
             self.message, self.dirty = value[:4000], True
+            self._clear_field_error("message")
     @rx.event
     def set_theme(self, value: str):
-        if value in GIFT_THEMES and not self.saving: self.theme, self.dirty = value, True
+        if value in GIFT_THEMES and not self.saving:
+            self.theme, self.dirty = value, True
+            self._clear_field_error("theme")
+
+    def _clear_field_error(self, key):
+        self.field_errors = {k: v for k, v in self.field_errors.items() if k != key}
+        self.error = ""
 
     @rx.event
     async def save_letter(self, form_data: dict):
@@ -164,6 +178,14 @@ class GiftState(rx.State):
         payload = {"selected_key": self.selected_key, "theme": self.theme,
                    "sender": form_data.get("sender", self.sender), "recipient": form_data.get("recipient", self.recipient),
                    "title": form_data.get("title", self.letter_title), "message": form_data.get("message", self.message)}
+        self.field_errors, self.error = {}, ""
+        try:
+            validate_gift(payload, self.items)
+        except ValidationError as error:
+            self.field_errors = error.errors
+            key = next(k for k in ("selected_key", "recipient", "sender", "title", "message", "theme") if k in error.errors)
+            yield rx.set_focus("letter-" + ("item" if key == "selected_key" else key))
+            return
         self.saving, self.error = True, ""
         yield
         account = await self.get_state(app_state.AppState)
@@ -173,7 +195,11 @@ class GiftState(rx.State):
             self.clear_editor()
             yield rx.redirect("/")
         except ValidationError as error:
-            self.error = error.errors.get("gift", "Check your letter details.")
+            self.field_errors = error.errors
+            self.error = error.errors.get("gift", "Check the highlighted fields.")
+            key = next(iter(error.errors))
+            if key != "gift":
+                yield rx.set_focus("letter-" + ("item" if key == "selected_key" else key))
         except Conflict as error:
             self.error = str(error)
         except StorageUnavailable:

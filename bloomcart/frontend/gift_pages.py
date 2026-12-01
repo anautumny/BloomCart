@@ -5,6 +5,7 @@ from bloomcart.frontend.components import header
 from bloomcart.backend.gift_state import GiftState as G
 from bloomcart.domain.gifts import GiftView, GIFT_THEMES
 from bloomcart.frontend.shopping import bouquet_preview
+from bloomcart.frontend.validation import error_props, field_error
 from bloomcart.frontend.confirmations import confirm_action
 
 
@@ -45,7 +46,9 @@ def _scene(data: rx.Var[GiftView], image, wrapping, preview=False) -> rx.Compone
 
 
 def _field(label, key, control):
-    return rx.vstack(rx.el.label(label,html_for="letter-"+key),control,spacing="2",width="100%",class_name="form-field")
+    return rx.vstack(rx.el.label(label,html_for="letter-"+key),control,
+        field_error(G.field_errors,"selected_key" if key=="item" else key,"letter-"+key),
+        spacing="2",width="100%",class_name="form-field")
 
 
 def _purchased_finish(label, value):
@@ -65,7 +68,7 @@ def gift_editor() -> rx.Component:
     fields=rx.form(rx.vstack(
         rx.box(rx.heading("Your purchased flower",as_="h2",class_name="section-title"),
             rx.text("Your flower keeps the colors and finishes you ordered.",class_name="section-description"),class_name="gift-editor-section-heading"),
-        rx.cond(G.items.length()>1,_field("Flower arrangement","item",rx.select.root(rx.select.trigger(id="letter-item",width="100%"),
+        rx.cond(G.items.length()>1,_field("Flower arrangement","item",rx.select.root(rx.select.trigger(id="letter-item",**error_props(G.field_errors,"selected_key","letter-item"),width="100%"),
             rx.select.content(rx.foreach(G.items,lambda item:rx.select.item(item["label"],value=item["key"]))),
             value=G.selected_key,on_change=G.set_selected_key,disabled=G.saving)),
             rx.text(G.draft["flower_name"],class_name="purchased-flower-name")),
@@ -76,17 +79,17 @@ def gift_editor() -> rx.Component:
         rx.cond(G.purchase_notice!="",rx.text(G.purchase_notice,role="status",class_name="form-help")),
         rx.separator(width="100%"),
         rx.heading("Write your letter",as_="h2",class_name="section-title"),
-        rx.grid(_field("To","recipient",rx.input(id="letter-recipient",name="recipient",value=G.recipient,on_change=G.set_recipient,
+        rx.grid(_field("To","recipient",rx.input(id="letter-recipient",**error_props(G.field_errors,"recipient","letter-recipient"),name="recipient",value=G.recipient,on_change=G.set_recipient,
                     placeholder="Their name",required=True,max_length=80,disabled=G.saving,width="100%")),
-            _field("From","sender",rx.input(id="letter-sender",name="sender",value=G.sender,on_change=G.set_sender,
+            _field("From","sender",rx.input(id="letter-sender",**error_props(G.field_errors,"sender","letter-sender"),name="sender",value=G.sender,on_change=G.set_sender,
                     placeholder="Your name",required=True,max_length=80,disabled=G.saving,width="100%")),
             columns={"initial":"1","sm":"2"},spacing="4",width="100%"),
-        _field("Letter title","title",rx.input(id="letter-title",name="title",value=G.letter_title,on_change=G.set_letter_title,
+        _field("Letter title","title",rx.input(id="letter-title",**error_props(G.field_errors,"title","letter-title"),name="title",value=G.letter_title,on_change=G.set_letter_title,
             required=True,max_length=100,disabled=G.saving,width="100%")),
-        _field("Your message","message",rx.text_area(id="letter-message",name="message",value=G.message,on_change=G.set_message,
+        _field("Your message","message",rx.text_area(id="letter-message",**error_props(G.field_errors,"message","letter-message"),name="message",value=G.message,on_change=G.set_message,
             placeholder="A small thank you, a birthday wish, or a little love…",required=True,max_length=4000,
             disabled=G.saving,rows="7",width="100%")),
-        _field("Envelope color","theme",rx.select.root(rx.select.trigger(id="letter-theme",width="100%"),
+        _field("Envelope color","theme",rx.select.root(rx.select.trigger(id="letter-theme",**error_props(G.field_errors,"theme","letter-theme"),width="100%"),
             rx.select.content(*[rx.select.item(label,value=key) for key,label in GIFT_THEMES.items()]),
             value=G.theme,on_change=G.set_theme,disabled=G.saving)),
         rx.cond(G.error!="",rx.vstack(rx.text(G.error,class_name="field-error",role="alert"),
@@ -96,7 +99,7 @@ def gift_editor() -> rx.Component:
         rx.button(rx.cond(G.disabling,"Updating sharing...",rx.cond(G.saving,"Saving your letter…",rx.cond(G.saved_active,"Save changes","Save letter & create link"))),
             type="submit",disabled=G.saving | (G.saved_active & ~G.dirty),loading=G.saving & ~G.disabling,
             aria_busy=G.saving,width="100%",class_name="primary-button"),
-        spacing="5",width="100%",align="stretch"),on_submit=G.save_letter,reset_on_submit=False,class_name="gift-editor-form")
+        spacing="5",width="100%",align="stretch"),on_submit=G.save_letter,no_validate=True,reset_on_submit=False,class_name="gift-editor-form")
     sharing=rx.cond(G.share_url!="",rx.box(
         rx.heading(rx.cond(G.dirty,"You have unsaved changes","Your letter is ready"),as_="h2",size="4"),
         rx.text(rx.cond(G.dirty,"Save your changes before copying the updated letter's link.",

@@ -469,6 +469,7 @@ class StateTests(unittest.IsolatedAsyncioTestCase):
     async def test_signup_validation_keeps_name_email_and_never_serializes_passwords(self):
         with patch("bloomcart.backend.state.STORE.register", side_effect=ValidationError({"email": "Already registered."})):
             await collect(self.state.register({"name": "Mia", "email": "mia@example.com",
+                                               "username": "mia_bloom",
                                                "password": "SignupSecret12", "password_confirmation": "SignupSecret12"}))
         self.assertEqual(self.state.signup_name, "Mia")
         self.assertEqual(self.state.signup_email, "mia@example.com")
@@ -478,7 +479,8 @@ class StateTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_signup_failure_resets_pending_and_does_not_claim_success(self):
         with patch("bloomcart.backend.state.STORE.register", side_effect=StorageUnavailable):
-            events = await collect(self.state.register({"name": "Mia", "email": "mia@example.com"}))
+            events = await collect(self.state.register({"name": "Mia", "email": "mia@example.com", "username": "mia_bloom",
+                "password": "SignupSecret12", "password_confirmation": "SignupSecret12"}))
         self.assertTrue(self.state.signup_error)
         self.assertFalse(self.state.signing_up)
         self.assertEqual(self.state.role, "")

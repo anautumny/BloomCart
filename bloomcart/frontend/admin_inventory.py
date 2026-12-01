@@ -4,6 +4,7 @@ from bloomcart.domain.art_catalog import FLOWERS
 from bloomcart.domain.inventory import ComponentField
 from bloomcart.backend.state import AppState as S
 from bloomcart.frontend.confirmations import confirm_action, logout_button
+from bloomcart.frontend.validation import error_props, field_error
 
 
 def _stock_field(field: rx.Var[ComponentField]) -> rx.Component:
@@ -12,7 +13,9 @@ def _stock_field(field: rx.Var[ComponentField]) -> rx.Component:
         rx.input(rx.input.slot(rx.text(field["unit"],class_name="form-help"),side="right"),
             id="component-"+field["key"],name=field["key"],value=field["value"],
             on_change=lambda value:S.set_component_quantity(field["key"],value),type="number",
+            **error_props(S.component_errors, field["key"], "component-"+field["key"]),
             min="0",max="100000",step="1",required=True,disabled=S.component_saving,width="100%"),
+        field_error(S.component_errors, field["key"], "component-"+field["key"]),
         spacing="2",align="stretch",class_name="form-field component-field",key=field["key"])
 
 
@@ -62,7 +65,7 @@ def component_inventory() -> rx.Component:
                         disabled=S.component_saving | S.loading | ~S.component_dirty,loading=S.component_saving,
                         aria_busy=S.component_saving,class_name="primary-button"),spacing="3"),
                 justify="between",align="center",spacing="4",wrap="wrap",class_name="component-footer"),
-            on_submit=S.save_component_stock,reset_on_submit=False,width="100%"),
+            on_submit=S.save_component_stock,no_validate=True,reset_on_submit=False,width="100%"),
         spacing="0",width="100%",class_name="component-section",id="customization-stock")
 
 
